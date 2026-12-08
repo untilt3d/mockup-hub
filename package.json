@@ -1,0 +1,14 @@
+{
+  "name": "mockup-hub",
+  "private": true,
+  "type": "module",
+  "version": "0.2.0",
+  "description": "Local project/group/generation mockup review hub: human stars and feedback, iteration JSON prompts, agent-owned mockup folders.",
+  "license": "MIT",
+  "scripts": {
+    "start": "node server.mjs",
+    "scan": "node cli.mjs scan",
+    "prompt": "node cli.mjs prompt",
+    "test": "node --test"
+  }
+}

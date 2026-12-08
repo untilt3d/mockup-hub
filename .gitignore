@@ -1,0 +1,10 @@
+data/
+node_modules/
+*.log
+.DS_Store
+
+# Personal / local-only content
+projects/
+apps/
+hub.config.legacy.json
+.vscode/

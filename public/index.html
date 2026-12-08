@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Mockup Hub</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<script>
+(function () {
+  try {
+    var ids = ["neon", "nord", "solarized", "obsidian", "dracula", "gruvbox", "custom", "notion", "catppuccin-latte", "solarized-light"];
+    var id = localStorage.getItem("mockuphub:theme") || "neon";
+    if (ids.indexOf(id) < 0) id = "neon";
+    var root = document.documentElement;
+    root.setAttribute("data-theme", id);
+    if (id === "custom") {
+      var raw = localStorage.getItem("mockuphub:custom-tokens");
+      if (raw) {
+        var data = JSON.parse(raw);
+        if (data && data.tokens) {
+          for (var key in data.tokens) root.style.setProperty(key, data.tokens[key]);
+        }
+        if (data && data.mode) root.style.colorScheme = data.mode;
+      } else {
+        root.setAttribute("data-theme", "neon");
+      }
+    } else {
+      root.style.colorScheme = ["notion", "catppuccin-latte", "solarized-light"].indexOf(id) >= 0 ? "light" : "dark";
+    }
+  } catch (e) {}
+})();
+</script>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="top">
+      <div class="brand">
+        <div class="mark">MH</div>
+        <div><b>Mockup Hub</b><span>PROJECT · GROUP · GENERATION</span></div>
+      </div>
+      <div class="projwrap">
+        <select id="projectSelect" class="appsel" aria-label="Project"></select>
+        <button class="btn sm ghost" id="newProjectBtn">New project</button>
+      </div>
+      <nav class="tabbar intop" id="groupTabs" aria-label="Groups"></nav>
+      <div class="spacer"></div>
+      <span class="livepill"><span class="d"></span>local · <span id="portLabel">4320</span></span>
+      <div class="theme-switcher" id="themeSwitcher">
+        <button class="theme-menu-btn" id="themeMenuBtn" type="button" aria-label="Choose a color theme" aria-haspopup="menu" aria-expanded="false" aria-controls="themeSwatches">&#9680;</button>
+        <div class="theme-swatches" id="themeSwatches" role="group" aria-label="Color theme"></div>
+        <div class="theme-editor" id="themeEditor" role="dialog" aria-label="Custom theme editor" hidden>
+          <div class="theme-editor-head">
+            <h3 class="theme-editor-title">Custom theme</h3>
+            <button class="theme-editor-close" id="themeEditorClose" type="button" aria-label="Close custom theme editor">&times;</button>
+          </div>
+          <div class="theme-editor-row">
+            <label for="themeAccent">Accent</label>
+            <input id="themeAccent" type="color">
+          </div>
+          <div class="theme-editor-row">
+            <span class="theme-editor-row-label">Mode</span>
+            <div class="mode-toggle" role="group" aria-label="Custom theme mode">
+              <button type="button" data-mode="dark">Dark</button>
+              <button type="button" data-mode="light">Light</button>
+            </div>
+          </div>
+          <div class="theme-editor-row">
+            <label for="themeHue">Hue shift</label>
+            <input id="themeHue" type="range" min="-60" max="60" step="1">
+            <span class="theme-editor-value" id="themeHueVal"></span>
+          </div>
+          <div class="theme-editor-row">
+            <label for="themeSat">Saturation</label>
+            <input id="themeSat" type="range" min="40" max="160" step="5">
+            <span class="theme-editor-value" id="themeSatVal"></span>
+          </div>
+          <div class="theme-editor-row">
+            <label for="themeBright">Brightness</label>
+            <input id="themeBright" type="range" min="75" max="125" step="5">
+            <span class="theme-editor-value" id="themeBrightVal"></span>
+          </div>
+          <div class="theme-editor-preview" aria-hidden="true">
+            <span class="theme-editor-preview-title">Preview heading</span>
+            <span>Body text sample</span>
+            <span class="theme-editor-preview-muted">Muted text sample</span>
+            <div class="theme-editor-preview-row">
+              <span class="btn sm primary" style="border-color:transparent">Primary</span>
+              <span class="btn sm" style="background:var(--danger);color:#fff;border-color:transparent">Danger</span>
+            </div>
+          </div>
+          <div class="theme-editor-footer">
+            <button type="button" class="btn sm" id="themeReset">Reset</button>
+          </div>
+        </div>
+      </div>
+      <button class="iconbtn" id="scanBtn" title="Scan projects" aria-label="Scan projects">&#10227;</button>
+    </header>
+
+    <main class="shell">
+      <section class="stage" id="stage">
+        <div class="loading">Loading…</div>
+      </section>
+
+      <aside class="prompt-panel" id="sidePanel">
+        <div class="prompt-head">
+          <div>
+            <div class="steps" aria-hidden="true"><span id="stepPlan" class="on"><b>1</b>Plan</span><hr><span id="stepPrompt"><b>2</b>Prompt</span></div>
+            <div class="k sr-only" id="sideKicker">Iteration settings</div>
+            <div class="prompt-mode" id="promptMode">—</div>
+          </div>
+          <button class="btn sm ghost" id="sideToggle" hidden>Return to settings</button>
+        </div>
+
+        <div class="side-view settings-view" id="settingsView">
+          <div class="settings-scroll" id="settingsBody"></div>
+          <div class="settings-foot">
+            <div class="hint" id="settingsHint"></div>
+            <div class="settings-actions">
+              <button class="btn sm ghost" id="viewPromptBtn" hidden>View prompt</button>
+              <button class="btn primary" id="generatePromptBtn">Generate prompt</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="side-view prompt-view" id="promptView" hidden>
+          <pre class="prompt-text" id="promptText">No prompt yet.</pre>
+          <div class="prompt-actions">
+            <button class="btn primary" id="copyPrompt" disabled>Copy prompt</button>
+            <button class="btn sm" id="openJson" disabled>Open JSON</button>
+            <button class="btn sm ghost" id="openMd" disabled>Open MD</button>
+          </div>
+          <div class="prompt-status" id="promptStatus"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div class="preview" id="preview" hidden>
+    <div class="preview-stage" id="previewStage"></div>
+    <div class="toolbox">
+      <div class="tb-row tb-nav">
+        <span class="seg">
+          <button id="prevBtn" title="Previous (←)" aria-label="Previous mockup">&lsaquo;</button>
+          <span class="counter" id="previewCounter">1 / 1</span>
+          <button id="nextBtn" title="Next (→)" aria-label="Next mockup">&rsaquo;</button>
+        </span>
+        <div class="tb-titlewrap">
+          <div class="tb-title" id="previewTitle">—</div>
+          <div class="tb-sub" id="previewSub"></div>
+        </div>
+        <span class="stars lg" id="previewStars"></span>
+        <button class="btn sm" id="mobileToggle" title="Switch to mobile viewport (M)" aria-pressed="false">Mobile</button>
+        <button class="btn sm" id="previewPick">Pick this</button>
+        <button class="btn ghost x" id="previewClose" title="Close (Esc)" aria-label="Close preview">&times;</button>
+      </div>
+      <div class="tb-row tb-notes" id="previewNotes"></div>
+      <div class="tb-row tb-chat">
+        <div class="chatlog" id="chatLog"></div>
+        <form class="chatform" id="chatForm">
+          <input id="chatInput" placeholder="Feedback on this mockup (added to the log)" autocomplete="off">
+          <button class="btn primary sm" type="submit">Send</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="newProjectModal" hidden>
+    <div class="backdrop" data-close="new"></div>
+    <div class="dialog newp">
+      <div class="mhead">
+        <div><h2>New project</h2><p>Creates the project and its groups. The first prompt then appears in the panel on the right.</p></div>
+        <div class="spacer"></div>
+        <button class="btn sm ghost" data-close="new">Close</button>
+      </div>
+      <div class="mbody form">
+        <label>Project name<input id="npName" placeholder="Notelimits UI Redesign December"></label>
+        <label>Groups (comma separated)<input id="npGroups" placeholder="Sidebar, Settings Modal, Main Editor"></label>
+        <label>Initial prompt<textarea id="npPrompt" placeholder="Using my Mockup App, redesign..."></textarea></label>
+        <div class="hint" id="npHint"></div>
+      </div>
+      <div class="mfoot">
+        <span class="hint"></span>
+        <button class="btn primary" id="npCreate">Create project</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"><span class="d"></span><span class="msg"></span></div>
+
+  <script src="/theme.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
