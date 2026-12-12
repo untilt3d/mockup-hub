@@ -486,9 +486,14 @@
           mode,
           note: "",
           queueMockupId: defaultMockup,
+          queueTouched: false,
         };
       }
-      if (!latest?.mockups.some((m) => m.id === choice.queueMockupId)) choice.queueMockupId = defaultMockup;
+      // Follow the picked winner unless the human chose a different mockup in the dropdown.
+      if (!choice.queueTouched || !latest?.mockups.some((m) => m.id === choice.queueMockupId)) {
+        choice.queueMockupId = defaultMockup;
+        choice.queueTouched = false;
+      }
     }
   }
 
@@ -1241,14 +1246,27 @@
     const mode = e.target.closest("[data-set-mode]");
     if (mode && settingsState) {
       const choice = settingsState.choices[mode.dataset.setMode];
-      if (choice) choice.mode = mode.value;
+      if (choice) {
+        choice.mode = mode.value;
+        if (mode.value === "queue") {
+          const group = currentProject()?.groups.find((g) => g.id === mode.dataset.setMode);
+          const winner = winnerOf(group);
+          if (winner) {
+            choice.queueMockupId = winner.id;
+            choice.queueTouched = false;
+          }
+        }
+      }
       renderSettings(currentProject());
       return;
     }
     const queue = e.target.closest("[data-queue-mockup]");
     if (queue && settingsState) {
       const choice = settingsState.choices[queue.dataset.queueMockup];
-      if (choice) choice.queueMockupId = queue.value;
+      if (choice) {
+        choice.queueMockupId = queue.value;
+        choice.queueTouched = true;
+      }
       updateSettingsHint(currentProject());
     }
   });
