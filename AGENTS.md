@@ -322,7 +322,7 @@ All JSON, localhost only.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/state` | projects, groups, generations, mockups, reviews, prompts |
-| GET | `/api/projects` | project list for the dropdown |
+| GET | `/api/projects` | project list for the project index |
 | POST | `/api/projects` | create `{name, groups, initialPrompt, id?}` |
 | PATCH | `/api/projects/:id` | rename `{name}` |
 | POST | `/api/projects/:id/groups` | add `{name}` |

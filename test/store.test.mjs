@@ -117,6 +117,22 @@ test("scan creates generations and tabs; rating and feedback update state + MD",
   assert.match(md, /Keep the totals above the CTA\./);
 });
 
+test("project view reports lastActivityAt and index counts; rating moves activity forward", async (t) => {
+  const { store } = seedProject(t);
+  let snap = store.snapshot();
+  const before = projectOf(snap);
+  assert.ok(before.lastActivityAt);
+  assert.ok(before.lastActivityAt >= before.createdAt);
+  assert.equal(before.groupCount, 3);
+  assert.equal(before.mockupCount, 9);
+  assert.equal(before.queuedCount, 0);
+
+  await new Promise((r) => setTimeout(r, 15));
+  const a = variantOf(groupOf(snap, "sidebar"), 1, "A");
+  snap = store.setRating(a.id, 3);
+  assert.ok(projectOf(snap).lastActivityAt > before.lastActivityAt);
+});
+
 test("unpick clears the winner and unhides siblings", (t) => {
   const { store } = seedProject(t);
   let snap = store.snapshot();

@@ -301,11 +301,37 @@ a { color: inherit; }
 .brand b { display: block; font-size: 13px; font-weight: 650; letter-spacing: -.01em; }
 .brand span { display: none; }
 .projwrap { display: flex; align-items: center; gap: 7px; margin-left: 10px; }
-.appsel {
-  background: var(--panel); border: 1px solid var(--line);
-  border-radius: 8px; padding: 6px 9px; font-size: 12px; color: var(--text); outline: none;
-  max-width: 320px;
+#projectsBtn.on { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.curproj {
+  font-size: 12px; font-weight: 600; color: var(--text); max-width: 280px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+body.is-index .curproj, body.is-index #groupTabs, body.is-index #sidePanel { display: none; }
+body.is-index .shell { display: block; overflow: auto; }
+body.is-index .stage { overflow: visible; }
+
+/* ------------------------------------------------------------ project index */
+.pindex-head { display: flex; align-items: baseline; gap: 10px; padding: 6px 6px 0; }
+.pindex-head h1 { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+.pindex { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; padding: 6px; }
+.pcard {
+  display: flex; flex-direction: column; gap: 7px; text-align: left; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--panel2);
+  padding: 12px 13px; min-height: 118px; color: var(--text);
+  transition: border-color .12s, transform .12s;
+}
+.pcard:hover { border-color: var(--line2); transform: translateY(-1px); }
+.pcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pcard.on { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent); }
+.pcard-title { font-size: 13px; font-weight: 650; letter-spacing: -.01em; line-height: 1.3; }
+.pcard-desc {
+  flex: 1; font-size: 11.5px; line-height: 1.45; color: var(--muted);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.pcard-desc.none { color: var(--faint); font-style: italic; }
+.pcard-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font: 500 9.5px var(--mono); color: var(--faint); }
+.pcard-meta .q { color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 99px; padding: 1px 6px; }
 .top .spacer { flex: 1; }
 .livepill {
   display: inline-flex; align-items: center; gap: 6px;

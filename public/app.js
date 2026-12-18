@@ -2,6 +2,7 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
   const IMPLEMENTATION = "__implementation";
+  const INDEX = "__projects";
 
   let state = null;
   let projectId = null;
@@ -14,7 +15,7 @@
   let showHistory = new Set();
   let sidebarMode = "settings"; // "settings" | "prompt"
   let settingsState = null;
-  let view = "group"; // "group" | "implementation"
+  let view = "group"; // "group" | "implementation" | "index"
 
   const esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -124,6 +125,10 @@
   }
 
   function syncHash() {
+    if (view === "index") {
+      if (location.hash !== "#/" + INDEX) history.replaceState(null, "", "#/" + INDEX);
+      return;
+    }
     const parts = [];
     if (projectId) parts.push(encodeURIComponent(projectId));
     if (view === "implementation") parts.push(IMPLEMENTATION);
@@ -141,10 +146,16 @@
       projectId = null;
       groupId = null;
       previewId = null;
-      view = "group";
+      view = "index";
       return;
     }
     const h = parseHash();
+    if (h.projectId === INDEX) {
+      view = "index";
+      previewId = null;
+      if (!projects.some((p) => p.id === projectId)) projectId = null;
+      return;
+    }
     const previousProjectId = projectId;
     const wantedProject = h.projectId || projectId || localStorage.getItem("mockuphub.project");
     const project =
@@ -193,7 +204,14 @@
     if (!state) return;
     $("#portLabel").textContent = state.port || "—";
     const project = currentProject();
-    renderProjectSelect();
+    const isIndex = view === "index";
+    document.body.classList.toggle("is-index", isIndex);
+    $("#projectsBtn").classList.toggle("on", isIndex);
+    $("#currentProjectName").textContent = project?.name || "";
+    if (isIndex) {
+      renderIndex();
+      return;
+    }
     renderTabs(project);
     if (view === "implementation") renderImplementation(project);
     else renderStage(project, currentGroup(project));
@@ -201,14 +219,61 @@
     refreshFits();
   }
 
-  function renderProjectSelect() {
-    const sel = $("#projectSelect");
-    const projects = state?.projects || [];
-    const options = projects.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`);
-    options.push(`<option value="__new">+ New project…</option>`);
-    sel.innerHTML = options.join("");
-    sel.value = projectId || (projects[0]?.id ?? "");
-    if (sel.value === "__new") sel.value = projects[0]?.id ?? "";
+  function timeAgo(iso) {
+    const t = Date.parse(iso || "");
+    if (!Number.isFinite(t)) return "—";
+    const s = Math.max(0, (Date.now() - t) / 1000);
+    if (s < 60) return "just now";
+    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+    if (s < 86400 * 30) return `${Math.floor(s / 86400)}d ago`;
+    return new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  }
+
+  function renderIndex() {
+    const stage = $("#stage");
+    const projects = (state?.projects || [])
+      .slice()
+      .sort((a, b) => String(b.lastActivityAt || b.createdAt || "").localeCompare(String(a.lastActivityAt || a.createdAt || "")));
+    if (!projects.length) {
+      stage.innerHTML = `<div class="empty big"><b>No projects yet</b>Create one with the New project button, or run <code>node cli.mjs project create --name "..." --groups "A,B"</code>.</div>`;
+      return;
+    }
+    const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+    const cards = projects
+      .map((p) => {
+        const desc = String(p.initialPrompt || "").trim();
+        return `<button type="button" class="pcard ${p.id === projectId ? "on" : ""}" data-open-project="${esc(p.id)}">
+          <b class="pcard-title">${esc(p.name)}</b>
+          <p class="pcard-desc ${desc ? "" : "none"}">${desc ? esc(desc) : "No description"}</p>
+          <div class="pcard-meta">
+            <span title="${esc(p.lastActivityAt || "")}">${esc(timeAgo(p.lastActivityAt || p.createdAt))}</span>
+            <span>·</span>
+            <span>${plural(p.groupCount ?? 0, "group")} · ${plural(p.mockupCount ?? 0, "mockup")}</span>
+            ${p.queuedCount ? `<span class="q">${p.queuedCount} queued</span>` : ""}
+          </div>
+        </button>`;
+      })
+      .join("");
+    stage.innerHTML = `<div class="pindex-head"><h1>Projects</h1><span class="faint">${plural(projects.length, "project")} · most recent first</span></div><div class="pindex">${cards}</div>`;
+  }
+
+  function openIndex() {
+    if (view === "index") return;
+    previewId = null;
+    hidePreview();
+    location.hash = "#/" + INDEX;
+  }
+
+  function openProject(id) {
+    if (id !== projectId) {
+      groupId = null;
+      sidebarMode = "settings";
+      settingsState = null;
+    }
+    previewId = null;
+    view = "group";
+    location.hash = "#/" + encodeURIComponent(id);
   }
 
   function renderTabs(project) {
@@ -255,7 +320,7 @@
       return;
     }
     if (!project) {
-      stage.innerHTML = `<div class="empty big"><b>Project not found</b>Pick a project from the top bar.</div>`;
+      stage.innerHTML = `<div class="empty big"><b>Project not found</b>Open Projects in the top bar to pick one.</div>`;
       return;
     }
     if (!group) {
@@ -364,7 +429,7 @@
   function renderImplementation(project) {
     const stage = $("#stage");
     if (!project) {
-      stage.innerHTML = `<div class="empty big"><b>Project not found</b>Pick a project from the top bar.</div>`;
+      stage.innerHTML = `<div class="empty big"><b>Project not found</b>Open Projects in the top bar to pick one.</div>`;
       return;
     }
     const queue = project.implementation || [];
@@ -1109,6 +1174,13 @@
   /* ---------------------------------------------------------------- events */
 
   document.addEventListener("click", async (e) => {
+    const openBtn = e.target.closest("[data-open-project]");
+    if (openBtn) {
+      e.preventDefault();
+      openProject(openBtn.dataset.openProject);
+      return;
+    }
+
     const star = e.target.closest(".stars button");
     if (star) {
       e.preventDefault();
@@ -1315,25 +1387,7 @@
     else hidePreview();
   });
 
-  $("#projectSelect").addEventListener("change", (e) => {
-    const value = e.target.value;
-    if (value === "__new") {
-      renderProjectSelect();
-      $("#newProjectModal").hidden = false;
-      $("#npName").focus();
-      return;
-    }
-    projectId = value;
-    groupId = null;
-    previewId = null;
-    view = "group";
-    sidebarMode = "settings";
-    settingsState = null;
-    hidePreview();
-    syncHash();
-    resolveScope();
-    render();
-  });
+  $("#projectsBtn").addEventListener("click", openIndex);
 
   $("#newProjectBtn").addEventListener("click", () => {
     $("#npName").value = "";
