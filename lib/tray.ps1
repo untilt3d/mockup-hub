@@ -21,6 +21,9 @@ $script:Title = $Title
 $script:notify = $null
 $script:timer = $null
 $script:hubIcon = $null
+$script:watch = $null
+$script:serverProc = $null
+$script:closed = $false
 
 function New-HubIcon {
   try {
@@ -56,7 +59,10 @@ function New-HubIcon {
 }
 
 function Close-Tray {
+  if ($script:closed) { return }
+  $script:closed = $true
   try { if ($script:timer) { $script:timer.Stop() } } catch {}
+  try { if ($script:watch) { $script:watch.Stop() } } catch {}
   try {
     if ($script:notify) {
       $script:notify.Visible = $false
@@ -89,7 +95,15 @@ function Quit-Hub {
   Close-Tray
 }
 
-$tooltip = if ($Title.Length -gt 63) { $Title.Substring(0, 63) } else { $Title }
+# The tray outlives nothing: without its server it has no reason to exist.
+try {
+  $script:serverProc = [System.Diagnostics.Process]::GetProcessById($ServerPid)
+} catch {
+  exit 0
+}
+
+$tooltip = "$Title - localhost:$Port"
+if ($tooltip.Length -gt 63) { $tooltip = $tooltip.Substring(0, 63) }
 
 $script:hubIcon = New-HubIcon
 $script:notify = New-Object System.Windows.Forms.NotifyIcon
@@ -108,11 +122,30 @@ $quitItem = $menu.Items.Add("Quit Mockup Hub")
 $quitItem.add_Click({ Quit-Hub })
 
 $script:notify.ContextMenuStrip = $menu
-$script:notify.add_DoubleClick({ Open-Hub })
+# One left click opens the site (a double click would open it twice). Right click shows the menu.
+$script:notify.add_MouseClick({
+  param($src, $e)
+  if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) { Open-Hub }
+})
+
+# However the server ends (tray Quit, `cli.mjs stop`, Ctrl+C, a crash), remove the icon cleanly,
+# so no dead icon stays in the notification area until the mouse passes over it.
+$script:watch = New-Object System.Windows.Forms.Timer
+$script:watch.Interval = 1000
+$script:watch.add_Tick({
+  try {
+    if ($script:serverProc.HasExited) { Close-Tray }
+  } catch {
+    Close-Tray
+  }
+})
+$script:watch.Start()
 
 $script:timer = New-Object System.Windows.Forms.Timer
 $script:timer.Interval = 4000
 $script:timer.add_Tick({
+  # A request to a closed port blocks this (UI) thread for about 2 s on Windows; skip it when the server is gone.
+  try { if ($script:serverProc.HasExited) { Close-Tray; return } } catch {}
   try {
     $health = Invoke-RestMethod -Uri $script:HealthUrl -TimeoutSec 2
     if ($health.pid -and [int]$health.pid -ne [int]$script:ServerPid) {

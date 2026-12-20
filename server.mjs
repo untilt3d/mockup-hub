@@ -11,12 +11,17 @@ const store = createStore(rootDir);
 const publicDir = path.join(rootDir, "public");
 const dataDir = path.join(rootDir, "data");
 const pidPath = path.join(dataDir, "hub.pid");
+const trayPidPath = path.join(dataDir, "hub.tray.pid");
 const shutdownToken = randomBytes(16).toString("hex");
 let shuttingDown = false;
 
 function cleanupPid() {
   try {
     if (fs.readFileSync(pidPath, "utf8").trim() === String(process.pid)) fs.unlinkSync(pidPath);
+  } catch {}
+  // Only this server writes hub.tray.pid, and only after hub.pid, so it goes with it.
+  try {
+    if (!fs.existsSync(pidPath)) fs.rmSync(trayPidPath, { force: true });
   } catch {}
 }
 
@@ -267,12 +272,16 @@ server.listen(port, "127.0.0.1", () => {
   console.log("  data: " + path.join(rootDir, "data", "state.json"));
   console.log("  Ctrl+C to stop");
   console.log("");
+  try { fs.rmSync(trayPidPath, { force: true }); } catch {}
   startTray({
     rootDir,
     port,
     title: store.config().title,
     token: shutdownToken,
     dataDir,
+  }, (tray) => {
+    if (shuttingDown) return;
+    try { fs.writeFileSync(trayPidPath, String(tray)); } catch {}
   });
 });
 

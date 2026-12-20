@@ -49,9 +49,22 @@ node "<hub>\cli.mjs" serve
 sync an app folder. Use `serve` for the foreground server and `--no-open` to
 skip the browser.
 
-On Windows the server also adds a tray icon with **Open Mockup Hub**, **Open
-data folder**, and **Quit Mockup Hub**. Quit shuts the server down gracefully.
+On Windows the server also adds a tray icon (tooltip `<title> - localhost:<port>`)
+with **Open Mockup Hub**, **Open data folder**, and **Quit Mockup Hub**; a left
+click opens the site. Quit shuts the server down gracefully.
 Set `MOCKUP_HUB_TRAY=0` to run without the tray (for headless or test runs).
+
+Processes: `start` launches `server.mjs` hidden (`Start-Process -WindowStyle
+Hidden`), and the server launches `lib/tray.ps1` the same way (`lib/tray.mjs`).
+Neither has a window. The tray is deliberately not a direct child: a direct child
+dies with a killed server and leaves a dead icon, and `detached: true`
+PowerShell exits before running the script. The tray watches the server PID and
+removes its own icon within a second of the server ending, however it ends.
+`data/hub.pid` holds the server PID and `data/hub.tray.pid` the tray PID.
+`stop` kills the server, waits for the tray to close itself (kills it after 3 s
+if not), and removes both files; PIDs that are not running, or that belong to
+another program, are left alone and the files are removed. The tray is not
+promoted out of the Windows "^" overflow on purpose.
 
 ## Normal loop
 

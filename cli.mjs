@@ -9,6 +9,7 @@ const configPath = path.join(rootDir, "hub.config.json");
 const dataDir = path.join(rootDir, "data");
 const projectsDir = path.join(rootDir, "projects");
 const pidPath = path.join(dataDir, "hub.pid");
+const trayPidPath = path.join(dataDir, "hub.tray.pid");
 
 function readConfig() {
   if (!fs.existsSync(configPath)) return { title: "Mockup Hub", port: 4320 };
@@ -191,24 +192,79 @@ async function cmdStart(args) {
   return url;
 }
 
-function cmdStop() {
-  if (!fs.existsSync(pidPath)) {
+function readPid(file) {
+  try {
+    const pid = Number(fs.readFileSync(file, "utf8").trim());
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err.code === "EPERM";
+  }
+}
+
+/** Image name of a live process (lowercase), or "" if unknown. Guards against a PID reused after a reboot. */
+function imageName(pid) {
+  if (process.platform !== "win32") return "";
+  const out = spawnSync("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { encoding: "utf8", windowsHide: true });
+  const match = /^"([^"]+)"/.exec((out.stdout || "").trim());
+  return match ? match[1].toLowerCase() : "";
+}
+
+function ours(pid, names) {
+  if (!isAlive(pid)) return false;
+  const name = imageName(pid);
+  return !name || names.includes(name);
+}
+
+async function waitGone(pid, timeoutMs) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (!isAlive(pid)) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return !isAlive(pid);
+}
+
+async function cmdStop() {
+  const serverPid = readPid(pidPath);
+  const trayPid = readPid(trayPidPath);
+  if (!fs.existsSync(pidPath) && !trayPid) {
     console.log("no hub PID recorded — stop a manually started server in its terminal");
     return;
   }
-  const pid = Number(fs.readFileSync(pidPath, "utf8").trim());
-  if (!Number.isInteger(pid) || pid <= 0) {
-    fs.unlinkSync(pidPath);
-    throw new Error("invalid hub.pid");
+
+  if (serverPid && ours(serverPid, ["node.exe", "node"])) {
+    try {
+      process.kill(serverPid);
+    } catch (err) {
+      if (err.code !== "ESRCH") throw err;
+    }
+    if (!(await waitGone(serverPid, 5000))) throw new Error(`hub (pid ${serverPid}) did not stop`);
+    console.log(`stopped hub (pid ${serverPid})`);
+  } else {
+    console.log("hub is not running");
   }
-  try {
-    process.kill(pid);
-    console.log(`stopped hub (pid ${pid})`);
-  } catch (err) {
-    if (err.code === "ESRCH") console.log("hub is not running");
-    else throw err;
+
+  // The tray closes its own icon within a second of the server ending. Kill it only if it hangs.
+  if (trayPid && ours(trayPid, ["powershell.exe"])) {
+    if (!(await waitGone(trayPid, 3000))) {
+      try { process.kill(trayPid); } catch {}
+      await waitGone(trayPid, 2000);
+      console.log(`stopped tray (pid ${trayPid})`);
+    }
   }
-  try { fs.unlinkSync(pidPath); } catch {}
+
+  for (const file of [pidPath, trayPidPath]) {
+    try { fs.rmSync(file, { force: true }); } catch {}
+  }
 }
 
 function projectDirById(idOrSlug) {
@@ -473,7 +529,7 @@ async function main() {
   }
 
   if (cmd === "stop") {
-    cmdStop();
+    await cmdStop();
     return;
   }
 
