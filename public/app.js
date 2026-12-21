@@ -1333,6 +1333,22 @@
     return parts.join("");
   }
 
+  // Its own section above the mockup (top right), so it never scrolls away.
+  function renderCompareBar(project, group, mockup, parent) {
+    const bar = $("#compareBar");
+    if (!bar) return;
+    let body;
+    if (compareIds) body = compareControls(project);
+    else {
+      const toParent = parent
+        ? `<button type="button" class="btn sm ghost" data-compare-base="${esc(mockup.id)}" title="Side by side with ${esc(parent.mockup.variant)}">Compare to ${esc(parent.mockup.variant)}</button>`
+        : "";
+      const picker = compareWithPicker(group, mockup);
+      body = toParent + picker || `<span class="faint">No other mockups in this group yet</span>`;
+    }
+    bar.innerHTML = `<span class="cmpk">Compare</span>${body}`;
+  }
+
   function frameWindow(frame) {
     try {
       return frame.querySelector("iframe")?.contentWindow || null;
@@ -1710,12 +1726,8 @@
           .join("")}</div>`
       );
     }
-    if (parent && !compareIds) {
-      parts.push(`<button type="button" class="btn sm ghost" data-compare-base="${esc(mockup.id)}" title="Side by side with ${esc(parent.mockup.variant)}">Compare to ${esc(parent.mockup.variant)}</button>`);
-    }
-    if (!compareIds) parts.push(compareWithPicker(group, mockup));
-    if (compareIds) parts.push(compareControls(project));
     notesEl.innerHTML = parts.join("");
+    renderCompareBar(project, group, mockup, parent);
     notesEl.classList.toggle("empty", false);
 
     const pick = $("#previewPick");

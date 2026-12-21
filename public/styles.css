@@ -972,3 +972,12 @@ body.is-index .stage { overflow: visible; }
 .pframe.onion-top { z-index: 3; background: transparent; }
 .pframe.onion-under { z-index: 1; pointer-events: none; }
 .pframe.onion-under .pinlayer { display: none; }
+
+/* compare section: its own bar above the mockup, aligned top right */
+.preview-bar {
+  flex: 0 0 auto; height: 40px; display: flex; align-items: center; justify-content: flex-end;
+  padding: 0 14px; border-bottom: 1px solid var(--line2); background: var(--panel);
+}
+.cmpbar { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-x: auto; white-space: nowrap; font: 500 10px var(--mono); }
+.cmpk { font: 600 8px var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--faint); }
+.cmpbar .synctoggle { margin: 0; }
