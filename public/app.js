@@ -22,6 +22,12 @@
   let pendingPin = null; // pin attached to the next feedback or keep
   let inputMode = "feedback"; // "feedback" | "keep"
   let syncScroll = true;
+  // Two-pane compares can stack the mockups ("onion") instead of side by side.
+  let compareLayout = localStorage.getItem("mockuphub.compareLayout") === "onion" ? "onion" : "side";
+  let onionOpacity = (() => {
+    const v = Number(localStorage.getItem("mockuphub.onionOpacity"));
+    return Number.isFinite(v) && localStorage.getItem("mockuphub.onionOpacity") !== null ? Math.max(0, Math.min(100, v)) : 50;
+  })(); // how much of B (pane 2) shows over A, 0–100
   let indexFilter = new Set(JSON.parse(localStorage.getItem("mockuphub.indexFilter") || '["active","done"]'));
 
   const esc = (s) =>
@@ -1125,6 +1131,7 @@
     const vp = mobileMode ? MOBILE_VIEWPORT : DESKTOP_VIEWPORT;
     stage.classList.toggle("mobile", mobileMode);
     stage.classList.toggle("compare", Boolean(compareIds));
+    stage.classList.toggle("onion", onionOn());
     const place = (frame, s, left, top) => {
       const iframe = frame.querySelector("iframe");
       frame._scale = s;
@@ -1144,7 +1151,17 @@
       }
       renderPins(frame);
     };
+    if (compareIds && onionOn()) {
+      // Both panes in the same spot at the same scale so pixels line up.
+      const pad = mobileMode ? 24 : 12;
+      let s = Math.min((w - pad * 2) / vp.w, (h - pad * 2) / vp.h);
+      if (mobileMode) s = Math.min(s, 1);
+      for (const frame of liveFrames()) place(frame, s, (w - vp.w * s) / 2, (h - vp.h * s) / 2);
+      applyOnion();
+      return;
+    }
     if (compareIds) {
+      applyOnion();
       const frames = liveFrames();
       const n = frames.length || 1;
       const cols = n === 4 ? 2 : n;
@@ -1185,6 +1202,137 @@
     fitPreview();
   }
 
+  /* ------------------------------------------------------------ onion skin */
+
+  function onionOn() {
+    return Boolean(compareIds && compareIds.length === 2 && compareLayout === "onion");
+  }
+
+  // The pane you mostly see is on top, takes the clicks, shows its pins and
+  // gets verdicts and feedback. Below 50 % that is A, from 50 % on it is B.
+  function onionTop() {
+    return onionOpacity >= 50 ? 1 : 0;
+  }
+
+  function applyOnion() {
+    const on = onionOn();
+    const top = onionTop();
+    const o = onionOpacity / 100;
+    liveFrames().forEach((frame, i) => {
+      const isTop = on && i === top;
+      frame.classList.toggle("onion-top", isTop);
+      frame.classList.toggle("onion-under", on && !isTop);
+      const iframe = frame.querySelector("iframe");
+      if (iframe) iframe.style.opacity = isTop ? String(top === 1 ? o : 1 - o) : "";
+    });
+  }
+
+  function syncOnionFocus() {
+    if (!onionOn()) return;
+    const id = compareIds[onionTop()];
+    if (!id || id === previewId) return;
+    previewId = id;
+    pendingPin = null;
+    if (annotate) setAnnotate(true);
+    updatePreviewChrome();
+  }
+
+  // commit=false while dragging the slider (no re-render, keeps the drag alive).
+  function setOnionOpacity(value, commit) {
+    onionOpacity = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    localStorage.setItem("mockuphub.onionOpacity", String(onionOpacity));
+    applyOnion();
+    const label = $("#onionVal");
+    if (label) label.textContent = `B ${onionOpacity}%`;
+    const range = $("[data-onion]");
+    if (range && Number(range.value) !== onionOpacity) range.value = String(onionOpacity);
+    if (commit) syncOnionFocus();
+  }
+
+  function blinkOnion() {
+    if (!onionOn()) return;
+    setOnionOpacity(onionTop() === 1 ? 0 : 100, true);
+    updatePreviewChrome();
+  }
+
+  function setCompareLayout(layout) {
+    compareLayout = layout === "onion" ? "onion" : "side";
+    localStorage.setItem("mockuphub.compareLayout", compareLayout);
+    fitPreview();
+    syncOnionFocus();
+    updatePreviewChrome();
+  }
+
+  function swapCompare() {
+    if (!compareIds || compareIds.length !== 2) return;
+    compareIds = compareIds.slice().reverse();
+    // Keep showing the same mockup after the swap.
+    onionOpacity = 100 - onionOpacity;
+    localStorage.setItem("mockuphub.onionOpacity", String(onionOpacity));
+    renderPreview(true);
+  }
+
+  function paneLabel(project, id) {
+    const hit = findMockupInProject(project, id);
+    if (!hit) return "?";
+    if (hit.mockup.baseline) return "current app";
+    return `${hit.mockup.variant} · gen ${hit.generation?.index ?? 0}`;
+  }
+
+  // Older generation first, so A is "before" and B is "after".
+  function oldestFirst(project, ids) {
+    const gen = (id) => findMockupInProject(project, id)?.generation?.index ?? 0;
+    return ids.slice().sort((a, b) => gen(a) - gen(b));
+  }
+
+  // Every other mockup of this group, newest generation first, baseline last.
+  function compareWithPicker(group, mockup) {
+    const sections = [];
+    const gens = group.generations.slice().sort((a, b) => b.index - a.index);
+    for (const gen of gens) {
+      const opts = gen.mockups
+        .filter((m) => m.id !== mockup.id)
+        .sort((a, b) => String(a.variant).localeCompare(String(b.variant)))
+        .map(
+          (m) =>
+            `<option value="${esc(m.id)}">${esc(m.variant)}${m.winner ? " · picked" : ""}${m.hidden ? " · hidden" : ""} · ${esc(verdictWord(m.verdict))}</option>`
+        );
+      if (opts.length) {
+        sections.push(`<optgroup label="Generation ${gen.index}${gen.index === group.latestGeneration ? " (latest)" : ""}">${opts.join("")}</optgroup>`);
+      }
+    }
+    if (group.baseline && group.baseline.id !== mockup.id) {
+      sections.push(`<optgroup label="Baseline"><option value="${esc(group.baseline.id)}">Current app</option></optgroup>`);
+    }
+    if (!sections.length) return "";
+    return `<select class="comparewith" data-compare-with="${esc(mockup.id)}" aria-label="Compare with another mockup from any generation" title="Compare with another mockup from any generation"><option value="">Compare with…</option>${sections.join("")}</select>`;
+  }
+
+  function compareControls(project) {
+    const parts = [];
+    if (compareIds.length === 2) {
+      const onion = onionOn();
+      parts.push(
+        `<span class="layoutseg" role="group" aria-label="Compare layout"><button type="button" data-compare-layout="side" class="${onion ? "" : "on"}" aria-pressed="${!onion}">Side by side</button><button type="button" data-compare-layout="onion" class="${onion ? "on" : ""}" aria-pressed="${onion}" title="Stack the two mockups and fade between them (O)">Onion skin</button></span>`
+      );
+    }
+    if (onionOn()) {
+      parts.push(`<span class="onionctl">
+        <button type="button" class="linkish ${onionTop() === 0 ? "on" : ""}" data-focus-pane="0" title="Show only A (Shift+1)"><b>A</b> ${esc(paneLabel(project, compareIds[0]))}</button>
+        <input type="range" min="0" max="100" step="1" value="${onionOpacity}" data-onion="1" aria-label="Fade from A to B">
+        <button type="button" class="linkish ${onionTop() === 1 ? "on" : ""}" data-focus-pane="1" title="Show only B (Shift+2)"><b>B</b> ${esc(paneLabel(project, compareIds[1]))}</button>
+        <span class="onionval" id="onionVal">B ${onionOpacity}%</span>
+        <button type="button" class="btn sm" data-onion-blink="1" title="Flip between A and B (B)">Blink</button>
+        <button type="button" class="btn sm ghost" data-onion-swap="1" title="Swap A and B">Swap</button>
+      </span>`);
+    } else {
+      parts.push(
+        `<label class="pickrow synctoggle"><input type="checkbox" data-sync-scroll="1" ${syncScroll ? "checked" : ""}><span>Sync scroll</span></label>`
+      );
+    }
+    return parts.join("");
+  }
+
   function frameWindow(frame) {
     try {
       return frame.querySelector("iframe")?.contentWindow || null;
@@ -1197,7 +1345,9 @@
   let syncingScroll = false;
   function onFrameScroll(frame) {
     renderPins(frame);
-    if (!compareIds || !syncScroll || syncingScroll) return;
+    if (!compareIds || syncingScroll) return;
+    const onion = onionOn();
+    if (!onion && !syncScroll) return;
     const win = frameWindow(frame);
     if (!win) return;
     const doc = win.document.documentElement;
@@ -1207,8 +1357,12 @@
       if (other === frame) continue;
       const ow = frameWindow(other);
       if (!ow) continue;
-      const od = ow.document.documentElement;
-      ow.scrollTo(ow.scrollX, ratio * Math.max(0, od.scrollHeight - ow.innerHeight));
+      // Stacked panes must stay pixel-aligned; side by side keeps relative position.
+      if (onion) ow.scrollTo(win.scrollX, win.scrollY);
+      else {
+        const od = ow.document.documentElement;
+        ow.scrollTo(ow.scrollX, ratio * Math.max(0, od.scrollHeight - ow.innerHeight));
+      }
     }
     requestAnimationFrame(() => (syncingScroll = false));
   }
@@ -1559,11 +1713,8 @@
     if (parent && !compareIds) {
       parts.push(`<button type="button" class="btn sm ghost" data-compare-base="${esc(mockup.id)}" title="Side by side with ${esc(parent.mockup.variant)}">Compare to ${esc(parent.mockup.variant)}</button>`);
     }
-    if (compareIds) {
-      parts.push(
-        `<label class="pickrow synctoggle"><input type="checkbox" data-sync-scroll="1" ${syncScroll ? "checked" : ""}><span>Sync scroll</span></label>`
-      );
-    }
+    if (!compareIds) parts.push(compareWithPicker(group, mockup));
+    if (compareIds) parts.push(compareControls(project));
     notesEl.innerHTML = parts.join("");
     notesEl.classList.toggle("empty", false);
 
@@ -1623,12 +1774,13 @@
     }
     compareIds = valid;
     pendingPin = null;
-    previewId = valid[0];
+    previewId = onionOn() ? valid[onionTop()] : valid[0];
     renderPreview(true);
   }
 
   function focusPane(i) {
     if (!compareIds || !compareIds[i]) return;
+    if (onionOn()) setOnionOpacity(i === 1 ? 100 : 0, false);
     previewId = compareIds[i];
     pendingPin = null;
     if (annotate) setAnnotate(true);
@@ -1766,12 +1918,13 @@
     if (!project) return;
     const name = window.prompt("Name for the new group", suggestion);
     if (!name || !name.trim()) return;
+    const before = new Set(project.groups.map((g) => g.id));
     try {
       const snap = await api(`/api/projects/${encodeURIComponent(project.id)}/groups`, {
         method: "POST",
         body: JSON.stringify({ name: name.trim(), sourceMockupIds }),
       });
-      const created = snap.projects.find((p) => p.id === project.id)?.groups.find((g) => g.name === name.trim());
+      const created = snap.projects.find((p) => p.id === project.id)?.groups.find((g) => !before.has(g.id));
       selected = new Set();
       compareIds = null;
       previewId = null;
@@ -1812,16 +1965,18 @@
 
   async function submitMerge() {
     const project = currentProject();
-    const ids = $("#mergeList input:checked").map((i) => i.value);
+    if (!project) return;
+    const ids = $$("#mergeList input:checked").map((i) => i.value);
     const name = $("#mergeName").value.trim();
     if (ids.length < 2) return void ($("#mergeHint").textContent = "Tick at least two groups.");
     if (!name) return void ($("#mergeHint").textContent = "Name the new group.");
+    const before = new Set(project.groups.map((g) => g.id));
     try {
       const snap = await api(`/api/projects/${encodeURIComponent(project.id)}/groups`, {
         method: "POST",
         body: JSON.stringify({ name, sourceMockupIds: ids }),
       });
-      const created = snap.projects.find((p) => p.id === project.id)?.groups.find((g) => g.name === name);
+      const created = snap.projects.find((p) => p.id === project.id)?.groups.find((g) => !before.has(g.id));
       $("#mergeModal").hidden = true;
       if (created) {
         view = "group";
@@ -2075,6 +2230,19 @@
       return;
     }
 
+    const layoutBtn = e.target.closest("[data-compare-layout]");
+    if (layoutBtn) {
+      setCompareLayout(layoutBtn.dataset.compareLayout);
+      return;
+    }
+    if (e.target.closest("[data-onion-blink]")) {
+      blinkOnion();
+      return;
+    }
+    if (e.target.closest("[data-onion-swap]")) {
+      swapCompare();
+      return;
+    }
     const paneBtn = e.target.closest("[data-focus-pane]");
     if (paneBtn) {
       focusPane(Number(paneBtn.dataset.focusPane));
@@ -2254,6 +2422,16 @@
       syncScroll = sync.checked;
       return;
     }
+    const compareWith = e.target.closest("[data-compare-with]");
+    if (compareWith) {
+      if (compareWith.value) openCompare(oldestFirst(currentProject(), [compareWith.dataset.compareWith, compareWith.value]));
+      return;
+    }
+    const onionRange = e.target.closest("[data-onion]");
+    if (onionRange) {
+      setOnionOpacity(onionRange.value, true);
+      return;
+    }
     if (!settingsState) return;
     const project = currentProject();
     const groupToggle = e.target.closest("[data-set-group]");
@@ -2358,6 +2536,11 @@
   });
 
   document.addEventListener("input", (e) => {
+    const onionRange = e.target.closest?.("[data-onion]");
+    if (onionRange) setOnionOpacity(onionRange.value, false);
+  });
+
+  document.addEventListener("input", (e) => {
     if (!settingsState) return;
     if (e.target.id === "settingsProjectNote") {
       settingsState.projectNote = e.target.value;
@@ -2435,6 +2618,12 @@
     } else if (key === "m") {
       e.preventDefault();
       toggleMobile();
+    } else if (key === "o" && compareIds?.length === 2) {
+      e.preventDefault();
+      setCompareLayout(onionOn() ? "side" : "onion");
+    } else if (key === "b" && onionOn()) {
+      e.preventDefault();
+      blinkOnion();
     } else if (key === "p") {
       e.preventDefault();
       const hit = findMockupInProject(currentProject(), previewId);
