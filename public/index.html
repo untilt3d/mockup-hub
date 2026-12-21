@@ -151,19 +151,39 @@
           <div class="tb-title" id="previewTitle">—</div>
           <div class="tb-sub" id="previewSub"></div>
         </div>
-        <span class="stars lg" id="previewStars"></span>
+        <span id="previewVerdict"></span>
+        <button class="btn sm" id="keepBtn" title="Tag a feature to keep (K)">Keep…</button>
+        <button class="btn sm" id="annotateBtn" title="Pin feedback to a spot or region (A)">Pin</button>
+        <button class="btn sm" id="selectBtn" title="Select for compare or a new group (C)">Select</button>
         <button class="btn sm" id="mobileToggle" title="Switch to mobile viewport (M)" aria-pressed="false">Mobile</button>
-        <button class="btn sm" id="previewPick">Pick this</button>
+        <button class="btn sm" id="previewPick" title="Pick / unpick (P)">Pick this</button>
+        <button class="btn sm ghost" data-key-help="1" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
         <button class="btn ghost x" id="previewClose" title="Close (Esc)" aria-label="Close preview">&times;</button>
       </div>
       <div class="tb-row tb-notes" id="previewNotes"></div>
       <div class="tb-row tb-chat">
         <div class="chatlog" id="chatLog"></div>
         <form class="chatform" id="chatForm">
+          <span class="pinchip" id="pinChip" hidden></span>
           <input id="chatInput" placeholder="Feedback on this mockup (added to the log)" autocomplete="off">
-          <button class="btn primary sm" type="submit">Send</button>
+          <button class="btn primary sm" type="submit" id="chatSend">Send</button>
         </form>
       </div>
+    </div>
+    <div class="keyhelp" id="keyHelp" hidden role="dialog" aria-label="Keyboard shortcuts">
+      <div class="khead"><b>Keyboard</b><button type="button" class="linkish" data-key-help="1">close</button></div>
+      <dl>
+        <dt>1 / 2 / 3</dt><dd>Reject / maybe / strong (press again to clear)</dd>
+        <dt>P</dt><dd>Pick or unpick</dd>
+        <dt>K</dt><dd>Keep a feature of this mockup</dd>
+        <dt>A</dt><dd>Pin: click a spot or drag a region, then type</dd>
+        <dt>F</dt><dd>Write feedback</dd>
+        <dt>C</dt><dd>Select for compare / new group</dd>
+        <dt>Shift+1–4</dt><dd>Focus a compare pane</dd>
+        <dt>← / →</dt><dd>Previous / next variant</dd>
+        <dt>M</dt><dd>Mobile viewport</dd>
+        <dt>Esc</dt><dd>Cancel pin or keep, then close</dd>
+      </dl>
     </div>
   </div>
 
@@ -179,11 +199,35 @@
         <label>Project name<input id="npName" placeholder="Notelimits UI Redesign December"></label>
         <label>Groups (comma separated)<input id="npGroups" placeholder="Sidebar, Settings Modal, Main Editor"></label>
         <label>Initial prompt<textarea id="npPrompt" placeholder="Using my Mockup App, redesign..."></textarea></label>
+        <div class="formrow">
+          <label class="grow">App source folder (optional)<input id="npApp" placeholder="D:\coding\my-app — the agent replicates today's UI first"></label>
+          <label>Variants<select id="npVariants"><option>1</option><option>2</option><option>3</option><option selected>4</option><option>5</option><option>8</option><option>10</option></select></label>
+        </div>
         <div class="hint" id="npHint"></div>
       </div>
       <div class="mfoot">
         <span class="hint"></span>
         <button class="btn primary" id="npCreate">Create project</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="mergeModal" hidden>
+    <div class="backdrop" data-close="merge"></div>
+    <div class="dialog newp">
+      <div class="mhead">
+        <div><h2>Merge groups</h2><p>Creates a new group whose first iteration builds from these groups' winners.</p></div>
+        <div class="spacer"></div>
+        <button class="btn sm ghost" data-close="merge">Close</button>
+      </div>
+      <div class="mbody form">
+        <label>New group name<input id="mergeName" placeholder="Merged Wall"></label>
+        <div class="pickbox" id="mergeList"></div>
+        <div class="hint" id="mergeHint"></div>
+      </div>
+      <div class="mfoot">
+        <span class="hint"></span>
+        <button class="btn primary" data-merge-submit="1">Create group</button>
       </div>
     </div>
   </div>

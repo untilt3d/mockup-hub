@@ -96,7 +96,7 @@ async function readBody(req) {
 
 function statusFor(err) {
   if (err && Number.isInteger(err.status)) return err.status;
-  return /not found|required|must|unknown|can't|locked|no picked winner|no rated|select at least|already exists|too long|no active groups|choose a mockup|can only queue|no groups are queued|not queued/i.test(
+  return /not found|required|must|unknown|can't|locked|no picked winner|no rated|select at least|already exists|too long|no active groups|choose a mockup|can only queue|no groups are queued|not queued|has no |say what|nothing to update|baseline|set the project|out of range|too large|invalid JSON/i.test(
     err?.message || ""
   )
     ? 400
@@ -164,13 +164,30 @@ const server = createServer(async (req, res) => {
     let match = pathname.match(/^\/api\/projects\/([^/]+)$/);
     if (match && (req.method === "PATCH" || req.method === "PUT")) {
       const body = await readBody(req);
-      return sendJson(res, 200, store.renameProject(match[1], body.name));
+      return sendJson(res, 200, store.updateProject(match[1], body));
     }
 
     match = pathname.match(/^\/api\/projects\/([^/]+)\/groups$/);
     if (match && req.method === "POST") {
       const body = await readBody(req);
-      return sendJson(res, 200, store.addGroup(match[1], body.name));
+      return sendJson(res, 200, store.addGroup(match[1], body.name, { sourceMockupIds: body.sourceMockupIds }));
+    }
+
+    match = pathname.match(/^\/api\/projects\/([^/]+)\/groups\/([^/]+)\/fidelity$/);
+    if (match && req.method === "POST") {
+      const body = await readBody(req);
+      return sendJson(res, 200, store.setGroupFidelity(match[1], match[2], body.fidelity));
+    }
+
+    match = pathname.match(/^\/api\/projects\/([^/]+)\/rules$/);
+    if (match && req.method === "POST") {
+      const body = await readBody(req);
+      return sendJson(res, 200, store.addRule(match[1], { text: body.text, groupId: body.groupId }));
+    }
+
+    match = pathname.match(/^\/api\/projects\/([^/]+)\/rules\/([^/]+)$/);
+    if (match && req.method === "DELETE") {
+      return sendJson(res, 200, store.removeRule(match[1], match[2]));
     }
 
     match = pathname.match(/^\/api\/projects\/([^/]+)\/groups\/([^/]+)\/(hibernate|restore|queue|unqueue)$/);
@@ -185,13 +202,20 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 200, result);
     }
 
-    match = pathname.match(/^\/api\/mockups\/([^/]+)\/(rating|feedback|pick|unpick)$/);
+    match = pathname.match(/^\/api\/mockups\/([^/]+)\/keep\/([^/]+)$/);
+    if (match && req.method === "DELETE") {
+      return sendJson(res, 200, store.removeKeep(match[1], match[2]));
+    }
+
+    match = pathname.match(/^\/api\/mockups\/([^/]+)\/(verdict|rating|feedback|keep|pick|unpick)$/);
     if (match && req.method === "POST") {
       const [, mockupId, action] = match;
       const body = await readBody(req);
       let result;
-      if (action === "rating") result = store.setRating(mockupId, body.stars ?? null);
-      else if (action === "feedback") result = store.addFeedback(mockupId, body.text);
+      if (action === "verdict") result = store.setVerdict(mockupId, body.verdict ?? null);
+      else if (action === "rating") result = store.setRating(mockupId, body.stars ?? null);
+      else if (action === "feedback") result = store.addFeedback(mockupId, body.text, body.pin);
+      else if (action === "keep") result = store.addKeep(mockupId, { label: body.label, pin: body.pin });
       else if (action === "unpick") result = store.unpickWinner(mockupId);
       else result = store.pickWinner(mockupId);
       return sendJson(res, 200, result);

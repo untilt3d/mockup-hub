@@ -98,7 +98,7 @@ test("project create writes project.json, initial iteration JSON, MD, and groups
   assert.match(project.prompt.prompt, /MOCKUP PROJECT/);
 });
 
-test("scan creates generations and tabs; rating and feedback update state + MD", (t) => {
+test("scan creates generations and tabs; verdict and feedback update state + MD", (t) => {
   const { root, store, project } = seedProject(t);
   let snap = store.snapshot();
   const sidebar = groupOf(snap, "sidebar");
@@ -106,14 +106,14 @@ test("scan creates generations and tabs; rating and feedback update state + MD",
   assert.equal(sidebar.generations[0].mockups.length, 3);
 
   const a = variantOf(sidebar, 1, "A");
-  snap = store.setRating(a.id, 4);
+  snap = store.setVerdict(a.id, "strong");
   snap = store.addFeedback(a.id, "Keep the totals above the CTA.");
   const rated = variantOf(groupOf(snap, "sidebar"), 1, "A");
-  assert.equal(rated.stars, 4);
+  assert.equal(rated.verdict, "strong");
   assert.equal(rated.feedbackCount, 1);
 
   const md = fs.readFileSync(path.join(root, projectOf(snap).mdFile), "utf8");
-  assert.match(md, /★★★★☆/);
+  assert.match(md, /#### A — strong/);
   assert.match(md, /Keep the totals above the CTA\./);
 });
 
@@ -129,7 +129,7 @@ test("project view reports lastActivityAt and index counts; rating moves activit
 
   await new Promise((r) => setTimeout(r, 15));
   const a = variantOf(groupOf(snap, "sidebar"), 1, "A");
-  snap = store.setRating(a.id, 3);
+  snap = store.setVerdict(a.id, "maybe");
   assert.ok(projectOf(snap).lastActivityAt > before.lastActivityAt);
 });
 
@@ -151,7 +151,7 @@ test("pick winner hides siblings and the next evolve target is the winner", (t) 
   const { store, project } = seedProject(t);
   let snap = store.snapshot();
   const a = variantOf(groupOf(snap, "sidebar"), 1, "A");
-  snap = store.setRating(a.id, 5);
+  snap = store.setVerdict(a.id, "strong");
   snap = store.pickWinner(a.id);
   const sidebar = groupOf(snap, "sidebar");
   const gen = genOf(sidebar, 1);
@@ -177,8 +177,8 @@ test("ratings mode keeps rated siblings visible and lists them without a base", 
   let snap = store.snapshot();
   const a = variantOf(groupOf(snap, "settings-modal"), 1, "A");
   const c = variantOf(groupOf(snap, "settings-modal"), 1, "C");
-  snap = store.setRating(a.id, 3);
-  snap = store.setRating(c.id, 5);
+  snap = store.setVerdict(a.id, "maybe");
+  snap = store.setVerdict(c.id, "strong");
 
   const result = store.saveIteration(project.id, {
     kind: "iterate",
@@ -197,7 +197,7 @@ test("skip names groups with no data in the summary and prompt", (t) => {
   const { store, project } = seedProject(t);
   const snap = store.snapshot();
   const a = variantOf(groupOf(snap, "sidebar"), 1, "A");
-  store.setRating(a.id, 4);
+  store.setVerdict(a.id, "strong");
 
   const result = store.saveIteration(project.id, {
     kind: "iterate",
@@ -293,7 +293,7 @@ test("path traversal is rejected", (t) => {
   assert.ok(store.resolveProjectFile(project.slug, "groups/sidebar/gen-001/A.html"));
 });
 
-test("legacy migration preserves stars, winners, backups, and is idempotent", (t) => {
+test("legacy migration maps stars to verdicts, keeps winners, backups, and is idempotent", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mockup-hub-legacy-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const app = path.join(root, "myapp");
@@ -447,7 +447,8 @@ test("legacy migration preserves stars, winners, backups, and is idempotent", (t
   assert.equal(cart.generationCount, 2);
   const winner = genOf(cart, 2).mockups.find((m) => m.winner);
   assert.equal(winner.variant, "B");
-  assert.equal(winner.stars, 4);
+  assert.equal(winner.verdict, "strong");
+  assert.equal(winner.legacyStars, 4);
   assert.equal(winner.messages.length, 2);
   assert.match(winner.messages.map((m) => m.text).join(" "), /keep totals/);
   assert.match(winner.messages.map((m) => m.text).join(" "), /\[imported page review\] 3★/);

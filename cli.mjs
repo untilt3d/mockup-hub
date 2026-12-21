@@ -381,18 +381,42 @@ async function cmdAdd(args) {
     }
   }
 
-  const mode = String(args.mode || group.mode || "fresh");
-  if (mode === "skip" || mode === "queue" || group.hasData === false) {
+  const isBaseline = Boolean(args.baseline);
+  const mode = isBaseline ? "baseline" : String(args.mode || group.mode || "fresh");
+  if (isBaseline) {
+    if (!group.baseline?.required) {
+      throw new Error(
+        `iteration ${iteration.n} does not ask for a baseline for "${group.name || group.id}"; the human requests one in the hub`
+      );
+    }
+    const baseDir = path.resolve(group.baseline.targetDir || path.join(project.dir, "groups", group.id, "gen-000"));
+    if (path.dirname(file) !== baseDir) throw new Error(`a baseline must be written to ${baseDir}`);
+  } else if (mode === "skip" || mode === "queue" || mode === "baseline" || group.hasData === false) {
     const why = mode === "queue" ? "queued for implementation" : "marked skip";
     throw new Error(`group "${group.name || group.id}" is ${why} in iteration ${iteration.n}; do not generate for it`);
   }
 
-  const generation = Number(
-    args.generation ??
-      group.targetGeneration ??
-      (maxGeneration(project.dir, group.id) + 1)
-  );
-  if (!Number.isInteger(generation) || generation < 1) throw new Error("invalid generation");
+  const generation = isBaseline
+    ? 0
+    : Number(args.generation ?? group.targetGeneration ?? maxGeneration(project.dir, group.id) + 1);
+  if (!Number.isInteger(generation) || generation < 0 || (!isBaseline && generation < 1)) {
+    throw new Error("invalid generation");
+  }
+
+  const changes =
+    args.changes && args.changes !== true
+      ? String(args.changes)
+          .split("|")
+          .map((c) => c.trim())
+          .filter(Boolean)
+      : [];
+  const sourceIds = Array.isArray(group.ratings)
+    ? group.ratings.map((r) => r.id)
+    : Array.isArray(group.sources)
+      ? group.sources.map((r) => r.id)
+      : Array.isArray(group.keeps)
+        ? [...new Set(group.keeps.map((k) => k.mockupId))]
+        : [];
 
   const variant = String(args.variant);
   const sidecar = file.replace(/\.html?$/i, "") + ".json";
@@ -405,15 +429,29 @@ async function cmdAdd(args) {
     generation,
     variant,
     mode,
-    parentMockupId: args.parent ? String(args.parent) : group.base?.id || null,
-    sourceMockupIds: Array.isArray(group.ratings) ? group.ratings.map((r) => r.id) : [],
-    title: String(args.title || `${group.name || group.id} · iteration ${iteration.n} ${variant}`),
+    parentMockupId: isBaseline ? null : args.parent ? String(args.parent) : group.base?.id || null,
+    sourceMockupIds: isBaseline ? [] : sourceIds,
+    title: String(
+      args.title || (isBaseline ? `${group.name || group.id} · current app` : `${group.name || group.id} · iteration ${iteration.n} ${variant}`)
+    ),
     agent: String(args.agent || "agent"),
-    notes: String(args.notes || ""),
+    notes: String(args.notes || (isBaseline ? "Replica of the current app (baseline)." : "")),
+    changes,
+    ...(isBaseline ? { baseline: true } : {}),
     createdAt: existing.createdAt || new Date().toISOString(),
   };
   writeJson(sidecar, meta);
   console.log(`sidecar written: ${relFromRoot(sidecar)} (generation ${generation}, mode ${mode})`);
+  if (!isBaseline && Number.isInteger(group.variantCount)) {
+    let have = 0;
+    try {
+      have = fs.readdirSync(path.dirname(file)).filter((n) => n.endsWith(".json")).length;
+    } catch {}
+    console.log(`  ${group.name || group.id}: ${have} of ${group.variantCount} requested variant(s) registered in this generation`);
+  }
+  if (!isBaseline && !changes.length && ["evolve", "revise", "combine", "sources", "ratings"].includes(mode)) {
+    console.log('  tip: list what changed with --changes "first change|second change"');
+  }
 
   try {
     const snap = await scanAndReport(true);
@@ -437,6 +475,8 @@ async function cmdProjectCreate(args) {
     id: args.id ? String(args.id) : undefined,
     groups,
     initialPrompt,
+    appPath: args["app-path"] && args["app-path"] !== true ? String(args["app-path"]) : undefined,
+    variantCount: args.variants && args.variants !== true ? Number(args.variants) : undefined,
   };
 
   let snap;
@@ -462,16 +502,32 @@ async function cmdProjectCreate(args) {
 }
 
 function printProject(project) {
-  console.log(`\n${project.name}  (${project.id})`);
+  console.log(`\n${project.name}  (${project.id})  [${project.status || "active"}]`);
   console.log(`  root: ${project.rootAbs}`);
+  if (project.app?.path) console.log(`  app: ${project.app.path}`);
   console.log(`  initial prompt: ${project.initialPrompt || "—"}`);
   console.log(`  groups: ${project.groups.length}  ·  implementation queue: ${project.implementation?.length || 0}`);
   for (const g of project.groups) {
     const winner = g.latestWinnerId ? `winner ${g.generations.at(-1)?.mockups.find((m) => m.id === g.latestWinnerId)?.variant || "?"}` : "no winner";
     const queued = g.queuedForImplementation ? `  QUEUED ${g.implementationMockupId}` : "";
+    const extra = [
+      g.baseline ? "baseline" : "",
+      g.fidelity && g.fidelity !== "free" ? `fidelity ${g.fidelity}` : "",
+      g.keepCount ? `${g.keepCount} keeps` : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
     console.log(
-      `    ${g.name.padEnd(20)} gens ${g.generationCount}  mockups ${g.mockupCount}  ${winner}${queued}${g.hibernated && !g.queuedForImplementation ? "  (hibernated)" : ""}`
+      `    ${g.name.padEnd(20)} gens ${g.generationCount}  mockups ${g.mockupCount}  ${winner}${queued}${g.hibernated && !g.queuedForImplementation ? "  (hibernated)" : ""}${extra ? `  (${extra})` : ""}`
     );
+  }
+  if (project.rules?.length) {
+    console.log(`  rules:`);
+    for (const r of project.rules) console.log(`    - ${r.text}${r.groupId ? `  [${r.groupId}]` : ""}`);
+  }
+  if (project.warnings?.length) {
+    console.log(`  warnings:`);
+    for (const w of project.warnings) console.log(`    ! ${w.message}`);
   }
   if (project.prompt) {
     console.log(`  latest iteration: ${project.prompt.iteration} (${project.prompt.kind}) ${project.prompt.file}`);
@@ -495,13 +551,19 @@ Mockup Hub CLI  (project / group / generation model)
 
   node cli.mjs project create --name "<name>" [--id <slug>] [--groups "A,B,C"]
                                         [--prompt "<text>" | --prompt-file <path>]
-  node cli.mjs project list
+                                        [--app-path <app source folder>] [--variants <n>]
+  node cli.mjs project list [--all]     (archived projects are hidden without --all)
   node cli.mjs project show --project <id>
-  node cli.mjs project group add --project <id> --name "<group>"
+  node cli.mjs project status --project <id> --set active|done|archived
+  node cli.mjs project group add --project <id> --name "<group>" [--sources "mk_a,mk_b"]
 
   node cli.mjs add --project <id> --group <group> --iteration <n> --variant <A>
                    --file <path/to/A.html> [--notes "..."] [--agent "..."]
-                   [--mode evolve|ratings|fresh] [--parent <mockupId>]
+                   [--changes "change one|change two"]
+                   [--mode evolve|ratings|fresh|revise|combine|sources] [--parent <mockupId>]
+  node cli.mjs add ... --baseline --variant current --file <group>/gen-000/current.html
+                                        register the current-app replica (only when the
+                                        iteration asks for a baseline)
 
   node cli.mjs prompt --project <id> [--json]
 
@@ -614,8 +676,25 @@ async function main() {
     else snap = (await localStore()).snapshot();
     if (!snap.projects.length) console.log("(no projects)");
     for (const p of snap.projects) {
-      console.log(`${p.id.padEnd(36)} ${p.name.padEnd(32)} ${p.groups.length} groups  ${p.root}`);
+      if (p.status === "archived" && !args.all) continue;
+      console.log(`${p.id.padEnd(36)} ${p.name.padEnd(32)} ${String(p.status || "active").padEnd(9)} ${p.groups.length} groups  ${p.root}`);
     }
+    return;
+  }
+
+  if (cmd === "project" && sub === "status") {
+    if (!args.project || !args.set || args.set === true) throw new Error("--project and --set active|done|archived are required");
+    let snap;
+    if (await isHubUp()) {
+      snap = await api(`/api/projects/${encodeURIComponent(String(args.project))}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: String(args.set) }),
+      });
+    } else {
+      snap = (await localStore()).setProjectStatus(String(args.project), String(args.set));
+    }
+    const project = snap.projects.find((p) => p.id === args.project || p.slug === args.project);
+    console.log(`${project?.id || args.project} → ${project?.status || args.set}`);
     return;
   }
 
@@ -637,15 +716,19 @@ async function main() {
     // project group add --project ... --name ...
     const groupArgs = parseArgs(argv.slice(3));
     if (!groupArgs.project || !groupArgs.name) throw new Error("--project and --name are required");
+    const sourceMockupIds =
+      groupArgs.sources && groupArgs.sources !== true
+        ? String(groupArgs.sources).split(",").map((x) => x.trim()).filter(Boolean)
+        : [];
     let snap;
     if (await isHubUp()) {
       snap = await api(`/api/projects/${encodeURIComponent(String(groupArgs.project))}/groups`, {
         method: "POST",
-        body: JSON.stringify({ name: String(groupArgs.name) }),
+        body: JSON.stringify({ name: String(groupArgs.name), sourceMockupIds }),
       });
     } else {
       const store = await localStore();
-      snap = store.addGroup(String(groupArgs.project), String(groupArgs.name));
+      snap = store.addGroup(String(groupArgs.project), String(groupArgs.name), { sourceMockupIds });
     }
     const project = snap.projects.find((p) => p.id === groupArgs.project || p.slug === groupArgs.project) || snap.projects.at(-1);
     console.log(`group added · ${project?.groups.map((g) => g.id).join(", ")}`);

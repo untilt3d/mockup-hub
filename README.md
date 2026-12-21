@@ -4,7 +4,7 @@ A local review hub for AI-generated UI mockups.
 
 A coding agent (Claude Code, Codex, etc.) writes standalone HTML mockups into a
 project folder. You open the hub in your browser to compare them side by side,
-rate them 1–5★, leave feedback and pick winners. The hub then writes a short
+mark them reject, maybe or strong, leave feedback and pick winners. The hub then writes a short
 prompt for the next round, which you paste back into the agent's chat. When a
 design is final, you queue it for implementation.
 
@@ -54,13 +54,45 @@ A typical loop:
    This writes `projects/<slug>/` and prints the first prompt for your agent.
 2. The agent writes HTML mockups into each group's folder and registers them
    with `node cli.mjs add ...`.
-3. You review in the hub: star ratings, feedback, a winner for each group.
+3. You review in the hub: verdicts, feedback, a winner for each group.
 4. Click **Generate prompt** and paste it into the agent's chat. The prompt
    points to an `iterations/NNN.json` file that tells the agent exactly what to
    generate next.
 5. Repeat. When a group is done, choose **Queue for implementation**. The
    implementation prompt hands the chosen mockups to the agent as the final
    spec.
+
+## Review tools
+
+- **Verdicts.** Reject, maybe or strong on each mockup. In the preview, press
+  1, 2 or 3 (press again to clear). Press `?` for all shortcuts.
+- **Plan controls.** For each group, choose how many variants to make, how much
+  each may change (from one element up to free) and how close to stay to the
+  current app (keep layout, keep function or free).
+- **Current-app baseline.** Give a project its app folder (`--app-path`) and
+  the agent first makes a replica of today's UI for each group. It sits above
+  the generations as a reference.
+- **Rules.** Standing constraints, for the whole project or one group, sent
+  with every iteration. Turn any feedback line into a rule.
+- **Pins.** Press A in the preview, then click a spot or drag a region. The
+  next feedback you send is tied to that spot, with a CSS selector, so the agent
+  knows exactly what you mean.
+- **Keeps and combine.** Press K to tag a feature you like on any mockup. The
+  "Combine keeps" mode asks the agent to merge them into one design.
+- **Quick fix.** One small change to the winner, made as a single revision
+  (A, then Ar2, Ar3...). A generation with one mockup counts as its own base,
+  so you don't need to pick it.
+- **Compare.** Select 2 to 4 cards and compare them side by side, with
+  scrolling kept in sync. "Compare to base" shows a variant next to its parent.
+- **Fork and merge.** Start a new group from selected mockups, or merge
+  several groups' winners into a new one.
+- **Change lists.** Each variant lists what it changed, shown as chips.
+- **Project status.** Active, done or archived. The index filters by status.
+  Generating an implementation prompt marks a project done.
+- **Hygiene warnings.** Stray files, odd folders and HTML without a sidecar are
+  flagged in the hub and in `project show`.
+- **Saving the plan again** before the agent has registered anything updates
+  the same iteration file instead of creating a new one.
 
 [AGENTS.md](AGENTS.md) is the full contract for agents: file layout, sidecar
 schema, iteration JSON, CLI and HTTP API. Point your agent at it.
@@ -72,11 +104,14 @@ node cli.mjs scan                       rescan projects and reconcile state
 node cli.mjs list                       list projects
 node cli.mjs open                       open the hub in a browser
 node cli.mjs project create --name "<name>" [--groups "A,B"] [--prompt "<text>"]
-node cli.mjs project list
+                          [--app-path <folder>] [--variants <n>]
+node cli.mjs project list [--all]
 node cli.mjs project show --project <id>
-node cli.mjs project group add --project <id> --name "<group>"
+node cli.mjs project status --project <id> --set active|done|archived
+node cli.mjs project group add --project <id> --name "<group>" [--sources "mk_a,mk_b"]
 node cli.mjs add --project <id> --group <group> --iteration <n> --variant <A>
-                 --file <path> [--notes "..."] [--agent "..."]
+                 --file <path> [--notes "..."] [--changes "a|b"] [--baseline]
+                 [--agent "..."]
 node cli.mjs prompt --project <id> [--json]
 ```
 
@@ -84,8 +119,8 @@ node cli.mjs prompt --project <id> [--json]
 
 | Path | Contents |
 |---|---|
-| `projects/` | Your projects, mockups and iteration files |
-| `data/state.json` | Ratings, feedback, winners and hub state (managed by the hub) |
+| `projects/` | Your projects, mockups, shared `assets/` and iteration files |
+| `data/state.json` | Verdicts, feedback, keeps, winners and hub state (managed by the hub) |
 | `data/events.jsonl` | Append-only activity log |
 | `hub.config.json` | `{ "title", "port" }` |
 
