@@ -13,6 +13,9 @@
   let ro = null;
   let hibOpen = false;
   let showHistory = new Set();
+  // Collapsed generation sections, keyed "<project>/<group>/<gen index|baseline|revN>".
+  let collapsedGens = new Set(JSON.parse(localStorage.getItem("mockuphub.collapsedGens") || "[]"));
+  const saveCollapsed = () => localStorage.setItem("mockuphub.collapsedGens", JSON.stringify([...collapsedGens]));
   let sidebarMode = "settings"; // "settings" | "prompt"
   let settingsState = null;
   let view = "group"; // "group" | "implementation" | "index"
@@ -416,7 +419,7 @@
     }
 
     const sections = blocks
-      .map((block) => (block.stack ? renderRevisionStack(project, block.stack) : renderGeneration(project, group, block.gen, show)))
+      .map((block) => (block.stack ? renderRevisionStack(project, group, block.stack) : renderGeneration(project, group, block.gen, show)))
       .join("");
 
     const hiddenCount = gens.reduce((n, gen) => n + gen.mockups.filter((m) => m.hidden).length, 0);
@@ -426,6 +429,7 @@
     const implicit = !groupWinner && group.implicitBase ? baseOf(group) : null;
     const ratedPct = latestMockups.length ? Math.round((ratedLatest / latestMockups.length) * 100) : 0;
     const warnings = (project.warnings || []).filter((w) => !w.groupId || w.groupId === group.id);
+    const olderCollapsed = gens.filter((g) => g.index !== group.latestGeneration).every((g) => collapsedGens.has(genKey(project, group, g.index)));
     stage.innerHTML = `
       <div class="grouphead">
         <div>
@@ -449,11 +453,12 @@
         </div>
         <div class="head-actions">
           ${hiddenCount ? `<span class="faint">${hiddenCount} hidden</span>` : ""}
+          ${gens.length > 1 ? `<button class="btn sm ghost" type="button" data-collapse-all="${olderCollapsed ? "expand" : "collapse"}">${olderCollapsed ? "Expand all" : "Collapse older"}</button>` : ""}
           <button class="switch ${show ? "on" : ""}" type="button" role="switch" aria-checked="${show}" data-history="1"><i></i>Show history</button>
         </div>
         <div class="prog" title="${ratedLatest} of ${latestMockups.length} reviewed in the latest generation"><i style="width:${ratedPct}%"></i></div>
       </div>
-      ${group.baseline ? renderBaselineSection(group.baseline) : ""}
+      ${group.baseline ? renderBaselineSection(project, group, group.baseline) : ""}
       ${group.seedSourceIds?.length && !gens.length ? renderSeedSources(project, group) : ""}
       ${sections || `<div class="empty big"><b>Waiting for the first generation</b>Copy the prompt on the right into chat.</div>`}
       ${renderSelectionBar()}`;
@@ -483,35 +488,98 @@
     const sources = (gen.sourceMockupIds || []).map((id) => findMockupInProject(project, id)).filter(Boolean);
     const visible = gen.mockups.filter((m) => show || !m.hidden);
     const hidden = gen.mockups.filter((m) => m.hidden).length;
-    const sourceLabel = gen.mode === "combine" ? "keep source" : gen.mode === "sources" ? "source" : "reviewed source";
-    return `<section class="gen ${isLatest ? "latest" : ""}">
-      <div class="genhead">
+    const sourceLabel = gen.mode === "combine" ? "Keeps taken from" : gen.mode === "sources" ? "Built from sources" : "Built from reviews of";
+    const key = genKey(project, group, gen.index);
+    const collapsed = collapsedGens.has(key);
+    return `<section class="gen ${isLatest ? "latest" : ""} ${collapsed ? "collapsed" : ""}">
+      <div class="genhead" data-collapse="${esc(key)}">
+        ${chevron(collapsed)}
         <span class="gennum">Generation ${gen.index}</span>
         <span class="badge mode">${esc(MODE_LABEL[gen.mode] || gen.mode)}</span>
         <span class="badge decision">${esc(generationDecision(gen))}</span>
         <span class="faint">iteration ${gen.iteration}</span>
         ${hidden && !show ? `<button class="linkish" data-history="1">${hidden} hidden · show history</button>` : ""}
+        ${collapsed ? genSummary(gen.mockups) : ""}
         ${isLatest ? `<span class="chip latest">latest</span>` : ""}
       </div>
+      <div class="genbody">
       ${base ? renderBase(base, gen.mode === "revise" ? "fix of" : "base") : ""}
-      ${sources.length ? `<div class="sources">${sources.map((s) => renderBase(s, sourceLabel)).join("")}</div>` : ""}
+      ${sources.length ? renderSources(group, sources, sourceLabel) : ""}
       <div class="mgrid">${visible.map((m) => renderCard(project, group, gen, m, isLatest)).join("")}</div>
       ${!visible.length ? `<div class="empty">${isLatest ? "Waiting for the agent. Generate the prompt in the panel on the right." : "No mockups in this generation."}</div>` : ""}
+      </div>
     </section>`;
   }
 
-  function renderRevisionStack(project, stack) {
+  function genKey(project, group, part) {
+    return `${project.id}/${group.id}/${part}`;
+  }
+
+  function chevron(collapsed) {
+    return `<button class="genchev" type="button" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Expand" : "Collapse"}" title="${collapsed ? "Expand" : "Collapse"}"><svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true"><path d="M3 2l3.5 3L3 8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+  }
+
+  // Shown in a collapsed header: each variant as a pill tinted by its verdict.
+  function genSummary(mockups) {
+    if (!mockups.length) return "";
+    return `<span class="gensum">${mockups
+      .map(
+        (m) =>
+          `<span class="vpill ${esc(m.verdict || "")} ${m.winner ? "win" : ""}" title="${esc(m.variant)} · ${esc(m.winner ? "winner" : verdictWord(m.verdict))}">${esc(m.variant)}</span>`
+      )
+      .join("")}</span>`;
+  }
+
+  const VERDICT_ORDER = ["strong", "maybe", null, "reject"];
+  const VERDICT_GROUP = { strong: "Strong", maybe: "Maybe", null: "Not reviewed", reject: "Rejected" };
+
+  // Sources a generation was built from, as a compact grid grouped by verdict.
+  // The generation/group is named once in the header when they all share it.
+  function renderSources(group, hits, label) {
+    const gens = new Set(hits.map((h) => `${h.group.id}#${h.generation?.index ?? ""}`));
+    const shared = gens.size === 1 ? hits[0] : null;
+    const where = shared
+      ? `${shared.group.id !== group.id ? esc(shared.group.name) + " · " : ""}${shared.generation ? "generation " + shared.generation.index : ""}`
+      : "several generations";
+    const buckets = VERDICT_ORDER.map((v) => ({ v, items: hits.filter((h) => (h.mockup.verdict ?? null) === v) })).filter((b) => b.items.length);
+    return `<div class="srcblock">
+      <div class="srchead"><span class="srclabel">${esc(label)}</span> <span class="faint">${where} · ${hits.length} variant${hits.length === 1 ? "" : "s"}</span></div>
+      ${buckets
+        .map(
+          (b) => `<div class="srcrow ${esc(b.v || "none")}">
+            <div class="srcverdict vword ${esc(b.v || "")}">${VERDICT_GROUP[b.v]}<span>${b.items.length}</span></div>
+            <div class="srcgrid">${b.items
+              .map((h) => {
+                const m = h.mockup;
+                const tag = shared ? "" : `<span class="tag">${h.group.id !== group.id ? esc(h.group.name) + " · " : ""}gen ${h.generation?.index ?? "?"}</span>`;
+                const text = m.notes || m.title || "";
+                return `<div class="srccard" role="button" tabindex="0" data-open="${esc(m.id)}" title="${esc(text)}">
+                  <b>${esc(m.variant)}</b>
+                  <div class="srctext">${tag}${esc(text)}</div>
+                </div>`;
+              })
+              .join("")}</div>
+          </div>`
+        )
+        .join("")}
+    </div>`;
+  }
+
+  function renderRevisionStack(project, group, stack) {
     const chain = stack.map((gen) => gen.mockups[0]);
     const first = stack[0];
     const base = first.baseMockupId ? findMockupInProject(project, first.baseMockupId)?.mockup : null;
     const names = [base?.variant, ...chain.map((m) => m.variant)].filter(Boolean);
-    return `<section class="gen revstack">
-      <div class="genhead">
+    const key = genKey(project, group, `rev${stack[0].index}`);
+    const collapsed = collapsedGens.has(key);
+    return `<section class="gen revstack ${collapsed ? "collapsed" : ""}">
+      <div class="genhead" data-collapse="${esc(key)}">
+        ${chevron(collapsed)}
         <span class="gennum">Generations ${stack[0].index}–${stack[stack.length - 1].index}</span>
         <span class="badge mode">quick fixes</span>
         <span class="faint">${esc(names.join(" → "))}</span>
       </div>
-      <div class="revlist">${chain
+      <div class="revlist genbody">${chain
         .map(
           (m, i) => `<div class="basecard" role="button" tabindex="0" data-open="${esc(m.id)}">
             <span class="tag">gen ${stack[i].index}</span>
@@ -524,14 +592,17 @@
     </section>`;
   }
 
-  function renderBaselineSection(m) {
-    return `<section class="gen baseline-sec">
-      <div class="genhead">
+  function renderBaselineSection(project, group, m) {
+    const key = genKey(project, group, "baseline");
+    const collapsed = collapsedGens.has(key);
+    return `<section class="gen baseline-sec ${collapsed ? "collapsed" : ""}">
+      <div class="genhead" data-collapse="${esc(key)}">
+        ${chevron(collapsed)}
         <span class="gennum">Current app</span>
         <span class="badge mode">baseline</span>
         <span class="faint">replica of today's UI · reference only, not pickable</span>
       </div>
-      <div class="mgrid baseline-grid">
+      <div class="mgrid baseline-grid genbody">
         <article class="mcard baseline" data-mockup="${esc(m.id)}">
           <div class="mframe" data-fit data-open="${esc(m.id)}"><iframe src="${esc(m.url)}" loading="lazy" title="${esc(m.title)}"></iframe><span class="bigv">now</span><span class="openhint">Open preview</span></div>
           <div class="mcardbody">
@@ -2364,6 +2435,35 @@
 
     if (e.target.closest("[data-add-group]")) {
       await addGroup();
+      return;
+    }
+
+    const collapseAll = e.target.closest("[data-collapse-all]");
+    if (collapseAll) {
+      const project = currentProject();
+      const group = currentGroup(project);
+      if (!group) return;
+      const gens = group.generations;
+      const expand = collapseAll.dataset.collapseAll === "expand";
+      gens.forEach((g) => {
+        const k = genKey(project, group, g.index);
+        // "Collapse older" keeps the latest generation open.
+        if (expand) collapsedGens.delete(k);
+        else if (g.index !== group.latestGeneration) collapsedGens.add(k);
+      });
+      if (expand) collapsedGens.forEach((k) => k.startsWith(`${project.id}/${group.id}/`) && collapsedGens.delete(k));
+      saveCollapsed();
+      render();
+      return;
+    }
+
+    const collapse = e.target.closest("[data-collapse]");
+    if (collapse && !e.target.closest("[data-history], [data-open], a, input") && (e.target.closest(".genchev") || !e.target.closest("button"))) {
+      const k = collapse.dataset.collapse;
+      if (collapsedGens.has(k)) collapsedGens.delete(k);
+      else collapsedGens.add(k);
+      saveCollapsed();
+      render();
       return;
     }
 
