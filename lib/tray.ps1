@@ -12,14 +12,12 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
 $script:HubUrl = "http://localhost:$Port"
-$script:HealthUrl = "http://127.0.0.1:$Port/api/health"
 $script:ShutdownUrl = "http://127.0.0.1:$Port/api/shutdown"
 $script:ServerPid = $ServerPid
 $script:Token = $Token
 $script:DataDir = $DataDir
 $script:Title = $Title
 $script:notify = $null
-$script:timer = $null
 $script:hubIcon = $null
 $script:watch = $null
 $script:serverProc = $null
@@ -61,7 +59,6 @@ function New-HubIcon {
 function Close-Tray {
   if ($script:closed) { return }
   $script:closed = $true
-  try { if ($script:timer) { $script:timer.Stop() } } catch {}
   try { if ($script:watch) { $script:watch.Stop() } } catch {}
   try {
     if ($script:notify) {
@@ -130,6 +127,7 @@ $script:notify.add_MouseClick({
 
 # However the server ends (tray Quit, `cli.mjs stop`, Ctrl+C, a crash), remove the icon cleanly,
 # so no dead icon stays in the notification area until the mouse passes over it.
+# Watch the process only, not HTTP: a slow reply (busy server, PC waking from sleep) must not close the tray.
 $script:watch = New-Object System.Windows.Forms.Timer
 $script:watch.Interval = 1000
 $script:watch.add_Tick({
@@ -140,21 +138,5 @@ $script:watch.add_Tick({
   }
 })
 $script:watch.Start()
-
-$script:timer = New-Object System.Windows.Forms.Timer
-$script:timer.Interval = 4000
-$script:timer.add_Tick({
-  # A request to a closed port blocks this (UI) thread for about 2 s on Windows; skip it when the server is gone.
-  try { if ($script:serverProc.HasExited) { Close-Tray; return } } catch {}
-  try {
-    $health = Invoke-RestMethod -Uri $script:HealthUrl -TimeoutSec 2
-    if ($health.pid -and [int]$health.pid -ne [int]$script:ServerPid) {
-      Close-Tray
-    }
-  } catch {
-    Close-Tray
-  }
-})
-$script:timer.Start()
 
 [System.Windows.Forms.Application]::Run()
