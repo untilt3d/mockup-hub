@@ -95,11 +95,11 @@ promoted out of the Windows "^" overflow on purpose.
    write `variantCount` standalone HTML mockups into each group's `targetDir`.
 4. Register each file with `add`, then `scan`.
 5. The human gives verdicts, leaves (optionally pinned) feedback, tags keeps,
-   adds rules, picks winners, and may choose **Queue for implementation** for a
-   group in the right-hand settings panel. Queuing closes the group and records
-   its final mockup.
-6. The human clicks **Generate prompt**. The settings panel becomes the prompt
-   view; **Return to settings** toggles back.
+   adds rules, picks winners, pins the reference to compare against, and may
+   choose **Send to implementation** in the plan on the right. That closes the
+   group and records its final mockup.
+6. The human picks a suggested round (or sets one up) and clicks **Create and
+   copy prompt**. The plan becomes the prompt view; **Back to the plan** returns.
 7. If the JSON is an iteration (`kind: "iterate"` or `"project-fresh"`), generate
    **only** for groups with data, using each group's mode. Register and scan.
    Repeat.
@@ -108,7 +108,7 @@ promoted out of the Windows "^" overflow on purpose.
    Do not generate new mockups and do not modify the queued files.
 
 Never give verdicts, annotate, tag keeps, write rules, set fidelity or project
-status, pick a winner, hibernate, queue, or promote on the human's behalf.
+status, pin a reference, pick a winner, hibernate, queue, or promote on the human's behalf.
 
 ## File layout
 
@@ -155,7 +155,8 @@ Rules:
   rewrite. Implementation iterations are deduplicated, never rewritten.
 - `project.json` is canonical for identity, the group list, `status`, `app`,
   `rules`, and each group's `fidelity`. `state.json` is canonical for
-  verdicts, feedback, keeps, winners, hibernation, and iteration pointers.
+  verdicts, feedback, keeps, winners, references, hibernation, and iteration
+  pointers.
   Scan reconciles both directions.
 - Use a new variant name within a generation (`A`, `B`, `C`, `D`…). Re-adding the
   same project/group/generation/variant updates that mockup.
@@ -208,7 +209,7 @@ the hub writes them.
 ```
 
 - `changes` lists what this variant changed versus its base or sources, one
-  short item each. The hub shows them as chips and in the preview. Pass them with
+  short item each. The hub shows them with the notes while comparing. Pass them with
   `add --changes "a|b"`.
 - A baseline sidecar has `"generation": 0`, `"mode": "baseline"`,
   `"baseline": true`, and variant `current`. `add --baseline` writes it.
@@ -245,13 +246,18 @@ Key fields:
     `keep-layout` (same structure and positions; restyle only),
     `keep-function` (every control and behaviour stays; layout may change), or
     `free`.
+  - `ideas[]` `{ variant, idea }` (optional): what the human wants each variant
+    to be, in order. Follow them. `idea: null` means that variant is your choice.
+  - `variety` (when there are no `ideas`): how the variants differ is up to you;
+    make them clearly different from each other.
   - `rules[]`: project rules plus this group's rules. Every variant must follow
     them. Top-level `rules[]` holds the project-wide ones.
   - `base` for `evolve`/`revise`/`combine` (id, variant, file, verdict,
     messages). `implicitBase: true` means the latest generation had a single
     mockup and no pick, so that mockup is the base.
   - `suggestedVariant` for `revise` (e.g. `Ar2`)
-  - `ratings` for `ratings` (each id, file, verdict, messages)
+  - `ratings` for `ratings` (each id, file, verdict, messages, and
+    `winner: true` on the picked one)
   - `keeps[]` for `combine` (mockupId, variant, generation, file, label, pin?)
   - `sources[]` for `sources` (id, groupId, groupName, variant, generation,
     file, verdict, messages, keeps), from any group or generation
@@ -369,6 +375,7 @@ Rules (must follow):
 
 Groups with iteration data (iterate these):
 1. Sidebar — mode evolve — 5 variants — 1 element each — fidelity keep-layout
+   How each variant gets there is up to you. Make them clearly different from each other.
 2. Settings Modal — mode ratings — 4 variants
 
 Groups queued for implementation (do NOT generate mockups):
@@ -432,6 +439,7 @@ All JSON, localhost only.
 | PATCH | `/api/projects/:id` | update `{name?, status?, appPath?}` |
 | POST | `/api/projects/:id/groups` | add `{name, sourceMockupIds?}` (fork/merge seeds) |
 | POST | `/api/projects/:id/groups/:groupId/fidelity` | set `{fidelity}` |
+| POST | `/api/projects/:id/groups/:groupId/reference` | pin `{mockupId}` as the design to compare against; null clears it |
 | POST | `/api/projects/:id/rules` | add `{text, groupId?}` |
 | DELETE | `/api/projects/:id/rules/:ruleId` | remove a rule |
 | POST | `/api/projects/:id/groups/:groupId/hibernate` | hide a tab |
@@ -495,7 +503,7 @@ On first start, a legacy `data/state.json` (v1) is imported once:
 - Mockup HTML is trusted local content: it is served same-origin and is not
   sanitized or isolated. Only point the hub at directories you trust.
 - One hub process per data directory. Writes are atomic.
-- No live agent chat; the preview toolbox is an append-only feedback log.
+- No live agent chat; the comment box is an append-only feedback log.
 - No deleting projects/groups in v1 (hibernate only).
 - Pick is latest-generation only. Keeps and fork/merge `sources` can point at
   any generation or group; they are references, not branches.

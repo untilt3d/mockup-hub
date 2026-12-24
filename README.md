@@ -55,38 +55,50 @@ A typical loop:
 2. The agent writes HTML mockups into each group's folder and registers them
    with `node cli.mjs add ...`.
 3. You review in the hub: verdicts, feedback, a winner for each group.
-4. Click **Generate prompt** and paste it into the agent's chat. The prompt
+4. Choose what comes next in the plan on the right, click **Create and copy
+   prompt**, and paste it into the agent's chat. The prompt
    points to an `iterations/NNN.json` file that tells the agent exactly what to
    generate next.
-5. Repeat. When a group is done, choose **Queue for implementation**. The
+5. Repeat. When a group is done, choose **Send to implementation**. The
    implementation prompt hands the chosen mockups to the agent as the final
    spec.
 
 ## Review tools
 
-- **Verdicts.** Reject, maybe or strong on each mockup. In the preview, press
+- **Verdicts.** Reject, maybe or strong on each mockup. While comparing, press
   1, 2 or 3 (press again to clear). Press `?` for all shortcuts.
+- **Reference.** One pinned design per group that everything is compared with.
+  It stays pinned when new generations arrive. Hold Space over a card, or while
+  comparing, to see the reference in its place.
+- **Suggested next rounds.** "What next?" offers up to three complete rounds
+  based on your verdicts, comments and keeps, with the note already drafted. These
+  are plain rules, not a model. "Set it up myself" gives you every option.
+- **What you'll see next.** Optional and off by default. Turn it on to plan
+  one idea per design. Leave one blank, or leave the switch off, and the agent
+  decides.
 - **Plan controls.** For each group, choose how many variants to make, how much
   each may change (from one element up to free) and how close to stay to the
   current app (keep layout, keep function or free).
 - **Current-app baseline.** Give a project its app folder (`--app-path`) and
-  the agent first makes a replica of today's UI for each group. It sits above
-  the generations as a reference.
+  the agent first makes a replica of today's UI for each group. You can use it
+  as the reference.
 - **Rules.** Standing constraints, for the whole project or one group, sent
   with every iteration. Turn any feedback line into a rule.
-- **Pins.** Press A in the preview, then click a spot or drag a region. The
+- **Pins.** Press A while comparing, then click a spot or drag a region. The
   next feedback you send is tied to that spot, with a CSS selector, so the agent
   knows exactly what you mean.
 - **Keeps and combine.** Press K to tag a feature you like on any mockup. The
-  "Combine keeps" mode asks the agent to merge them into one design.
+  "Combine kept features" start asks the agent to merge them into one design.
 - **Quick fix.** One small change to the winner, made as a single revision
   (A, then Ar2, Ar3...). A generation with one mockup counts as its own base,
   so you don't need to pick it.
-- **Compare.** Select 2 to 4 cards and compare them side by side, with
-  scrolling kept in sync. "Compare to base" shows a variant next to its parent.
+- **Compare.** Press C to compare a whole generation with the reference: side by
+  side, all at once, or full size with a fade. Scroll and zoom stay in sync.
+  "Choose designs" mixes designs from any generation.
 - **Fork and merge.** Start a new group from selected mockups, or merge
   several groups' winners into a new one.
-- **Change lists.** Each variant lists what it changed, shown as chips.
+- **Change lists.** Each variant lists what it changed, shown with its notes
+  while comparing.
 - **Project status.** Active, done or archived. The index filters by status.
   Generating an implementation prompt marks a project done.
 - **Hygiene warnings.** Stray files, odd folders and HTML without a sidecar are

@@ -179,6 +179,12 @@ const server = createServer(async (req, res) => {
       return sendJson(res, 200, store.setGroupFidelity(match[1], match[2], body.fidelity));
     }
 
+    match = pathname.match(/^\/api\/projects\/([^/]+)\/groups\/([^/]+)\/reference$/);
+    if (match && req.method === "POST") {
+      const body = await readBody(req);
+      return sendJson(res, 200, store.setGroupReference(match[1], match[2], body.mockupId ?? null));
+    }
+
     match = pathname.match(/^\/api\/projects\/([^/]+)\/rules$/);
     if (match && req.method === "POST") {
       const body = await readBody(req);
