@@ -68,8 +68,9 @@ A typical loop:
 - **Verdicts.** Reject, maybe or strong on each mockup. While comparing, press
   1, 2 or 3 (press again to clear). Press `?` for all shortcuts.
 - **Reference.** One pinned design per group that everything is compared with.
-  It stays pinned when new generations arrive. Hold Space over a card, or while
-  comparing, to see the reference in its place.
+  It stays pinned when new generations arrive. While comparing, press Space to
+  show the reference in the design's place and again to hide it. Both stay
+  loaded, so you can click around in either. Over a card, hold Space.
 - **Suggested next rounds.** "What next?" offers up to three complete rounds
   based on your verdicts, comments and keeps, with the note already drafted. These
   are plain rules, not a model. "Set it up myself" gives you every option.

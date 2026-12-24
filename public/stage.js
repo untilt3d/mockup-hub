@@ -104,6 +104,7 @@ Hub.Stage = (() => {
 
     setRef(id) {
       this.ref = id;
+      if (!id) this.flipped = false;
       for (const key of ["ref", "ref2"]) {
         const c = this.cells.get(key);
         if (!id) {
@@ -127,6 +128,7 @@ Hub.Stage = (() => {
       this.designs = ids;
       if (!ids.includes(this.focusId)) {
         this.focusId = ids.includes(focus) ? focus : ids[0];
+        this.flipped = false;
         this.pin = null;
       }
       for (const id of ids) if (!this.cells.has(`d:${id}`)) this.make(`d:${id}`, id);
@@ -222,6 +224,7 @@ Hub.Stage = (() => {
     focus(id) {
       if (id === this.focusId || !this.designs.includes(id)) return;
       this.focusId = id;
+      this.flipped = false; // moving on shows the next design, not the reference again
       this.pin = null;
       this.setPinning(false);
       this.layout();
@@ -253,10 +256,12 @@ Hub.Stage = (() => {
       this.layout();
       this.holdHeads = false;
     }
-    /* Show the reference exactly where the focused design is. */
+    /* Show the reference exactly where the focused design is, until it is turned off.
+       Both frames stay loaded, so whatever was clicked open in either is still there. */
     flip(on) {
       if (!this.ref || on === this.flipped) return;
       this.flipped = on;
+      if (on) this.setPinning(false); // pins go on the design, which is now hidden
       this.layout();
       this.opts.onChange("flip");
     }
@@ -399,6 +404,7 @@ Hub.Stage = (() => {
     setPinning(on) {
       this.root.querySelectorAll(".catch").forEach((x) => x.remove());
       this.pinning = on;
+      if (on && this.flipped) return this.flip(false); // its layout calls back here
       const c = on && this.cells.get(`d:${this.focusId}`);
       if (!c) return;
       const layer = el(`<div class="catch" title="Click a spot, or drag over an area"><i class="region new" hidden></i></div>`);

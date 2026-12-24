@@ -516,13 +516,13 @@
     const h = hit(c.id);
     const { m } = h;
     if (c.key === "ref") return `<span class="tag r">Reference</span><b class="cut">${esc(label(h))}</b><span class="grow"></span><button class="btn" data-do="ref">Change</button>`;
-    if (c.key === "ref2") return `<span class="tag r">Reference</span><b class="cut">${esc(label(h))}, in place of ${esc(hit(s.focusId)?.m.variant)}</b>`;
+    if (c.key === "ref2") return `<span class="tag r">Reference</span><b class="cut">${esc(label(h))}, in place of ${esc(hit(s.focusId)?.m.variant)}</b>${s.flipped ? `<span class="grow"></span><button class="btn on" data-flip>Hide reference<kbd>Space</kbd></button>` : ""}`;
     const name = `<span class="letter">${esc(m.baseline ? "Original" : m.variant)}</span>${S.view?.ids ? `<span class="muted sm nowrap">Gen ${h.gen.index}</span>` : ""}${m.winner ? `<span class="tag w">Winner</span>` : ""}`;
     if (s.mode === "all") return name + (tilesHaveVerdicts(c.width) ? verdicts(m) : `<span class="grow"></span>${verdictWord(m) || `<span class="sm muted">Not judged</span>`}`);
     const text = esc(summary(m));
     const fade = s.mode === "full" && s.ref ? `<label class="sm row">Fade in reference <input type="range" min="0" max="1" step=".02" value="${s.blend}" data-blend></label>` : "";
-    const hold = s.ref ? `<button class="btn" data-hold>Hold for reference<kbd>Space</kbd></button>` : "";
-    return `${name}<span class="muted sm cut grow" title="${text}">${text}</span>${fade}${hold}${refButton(m.id)}`;
+    const flip = s.ref ? `<button class="btn" data-flip>Show reference<kbd>Space</kbd></button>` : "";
+    return `${name}<span class="muted sm cut grow" title="${text}">${text}</span>${fade}${flip}${refButton(m.id)}`;
   }
 
   function makeReference(id) {
@@ -589,7 +589,7 @@
     return `<form data-form="${form}"><h3>${title}</h3><p class="muted sm">${line}</p>${options(S.group, tick(chosen))}${more.map((g) => `<details><summary>${esc(g.name)}</summary>${options(g, tick(chosen))}</details>`).join("")}<div class="row popfoot">${extra}<button class="btn primary grow">${button}</button></div></form>`;
   }
 
-  const SHORTCUTS = [["C", "Compare the newest generation"], ["← →", "Previous, next design"], ["1 2 3", "Reject, Maybe, Strong"], ["Space", "Hold to see the reference"], ["P", "Pick winner"], ["R", "Use as reference"], ["F", "Write a comment"], ["A", "Pin to a spot"], ["K", "Keep a feature"], ["V", "Switch view"], ["M", "Desktop or mobile"], ["+ −", "Zoom"], ["N", "Plan next round"], ["Esc", "Back"], ["?", "This panel"]];
+  const SHORTCUTS = [["C", "Compare the newest generation"], ["← →", "Previous, next design"], ["1 2 3", "Reject, Maybe, Strong"], ["Space", "Show or hide the reference. Over a card, hold it"], ["P", "Pick winner"], ["R", "Use as reference"], ["F", "Write a comment"], ["A", "Pin to a spot"], ["K", "Keep a feature"], ["V", "Switch view"], ["M", "Desktop or mobile"], ["+ −", "Zoom"], ["N", "Plan next round"], ["Esc", "Back"], ["?", "This panel"]];
 
   const POPS = {
     ref(at) {
@@ -830,6 +830,7 @@
     verdict: (v, d) => act.verdict(d.id, v),
     pick: (id) => act.pick(id),
     makeref: makeReference,
+    flip: () => stage.flip(!stage.flipped),
     setref(id) {
       closePop();
       makeReference(id);
@@ -997,18 +998,12 @@
     "pointerdown",
     (e) => {
       if (!e.target.closest("#sayform")) sayForm.classList.remove("open");
-      if (e.target.closest("[data-hold]")) {
-        e.preventDefault();
-        stage.flip(true);
-      }
     },
     true
   );
-  addEventListener("pointerup", () => stage.flip(false));
   addEventListener("blur", () => {
     holdSpace(false);
     if (document.activeElement?.tagName === "IFRAME") sayForm.classList.remove("open");
-    else stage.flip(false);
   });
   document.addEventListener("mouseover", (e) => {
     const c = e.target.closest?.(".stage .card[data-card]") || null;
@@ -1049,10 +1044,7 @@
   function keys(e, down) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
-    if (k === " " && !down) {
-      holdSpace(false);
-      stage.flip(false);
-    }
+    if (k === " " && !down) holdSpace(false);
     if (k === "escape" && down) sayForm.classList.remove("open");
     if (isTyping(e.target)) {
       if (!down || k !== "escape") return;
@@ -1086,7 +1078,7 @@
     if (k === " ") {
       if (onControl) return;
       e.preventDefault();
-      if (!e.repeat) stage.flip(down);
+      if (down && !e.repeat) stage.flip(!stage.flipped);
     } else if (down && KEYS[k] && !(k.startsWith("arrow") && document.activeElement?.type === "range")) {
       e.preventDefault();
       e.stopPropagation();
